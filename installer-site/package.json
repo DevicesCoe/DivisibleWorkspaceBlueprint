@@ -1,0 +1,23 @@
+{
+  "name": "divisible-workspace-installer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/prepare-releases.mjs --fixtures && vite --mode fixtures",
+    "build": "node scripts/prepare-releases.mjs && vite build",
+    "build:fixtures": "node scripts/prepare-releases.mjs --fixtures && vite build --mode fixtures",
+    "preview": "vite preview",
+    "preview:fixtures": "vite preview --mode fixtures",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "jsxapi": "6.0.0"
+  },
+  "devDependencies": {
+    "vite": "8.1.5"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

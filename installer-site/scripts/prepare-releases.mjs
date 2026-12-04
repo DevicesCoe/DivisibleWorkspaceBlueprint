@@ -1,0 +1,31 @@
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { createCatalog, packageFixtures, packagePublishedReleases } from './release-catalog.mjs';
+
+const site = fileURLToPath(new URL('../', import.meta.url));
+const fixture = process.argv.includes('--fixtures');
+const generated = join(site, fixture ? '.generated-fixtures' : '.generated');
+const repository = process.env.DWS_RELEASE_REPO?.trim();
+
+const packages = fixture
+  ? await packageFixtures()
+  : await packagePublishedReleases(repository, { token: process.env.GITHUB_TOKEN });
+const catalog = createCatalog(packages, fixture);
+const staging = await mkdtemp(join(site, '.generated-stage-'));
+try {
+  const releases = join(staging, 'releases');
+  await mkdir(releases);
+  for (const { tag, assets } of packages) {
+    const directory = join(releases, tag);
+    await mkdir(directory);
+    for (const [name, bytes] of assets) await writeFile(join(directory, name), bytes);
+  }
+  await writeFile(join(releases, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
+  await rm(generated, { recursive: true, force: true });
+  await rename(staging, generated);
+} finally {
+  await rm(staging, { recursive: true, force: true });
+}
+
+if (!fixture && !repository) console.log('No DWS_RELEASE_REPO configured. The build has an empty release catalog.');

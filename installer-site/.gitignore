@@ -1,0 +1,6 @@
+/.generated/
+/.generated-*/
+/dist/
+/dist-fixtures/
+/node_modules/
+/.local/

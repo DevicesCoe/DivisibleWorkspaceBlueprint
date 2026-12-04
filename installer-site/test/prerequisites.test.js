@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  baselineEvidence, installationGuide, prerequisiteProgress, prerequisites, supportedSwitches,
+} from '../src/prerequisites.js';
+
+test('Cloud and Premise checklists preserve the registration, account and configuration order', () => {
+  const cloud = prerequisites({ registration: 'cloud', topology: 'three-way', schedulerPanels: true });
+  assert.deepEqual(cloud.map(({ id }) => id), [
+    'wiring', 'switch-usb', 'switch-provisioning', 'cloud-template', 'registration',
+    'schedulers', 'baseline', 'node-accounts', 'switch-save',
+  ]);
+  assert.match(cloud.find(({ id }) => id === 'registration').detail, /both Node Codecs/);
+  const premise = prerequisites({ registration: 'premise', topology: 'two-way', schedulerPanels: false });
+  assert.deepEqual(premise.map(({ id }) => id), [
+    'wiring', 'switch-usb', 'switch-provisioning', 'registration', 'node-accounts', 'baseline', 'switch-save',
+  ]);
+});
+
+test('a missed required endpoint setting blocks readiness even when all steps are confirmed', () => {
+  const items = prerequisites({ registration: 'cloud', topology: 'two-way', schedulerPanels: false });
+  const confirmations = new Set(items.map(({ id }) => id));
+  const codec = { macroMode: 'On', httpClientMode: 'On', httpClientTrust: true, cameraMode: 'Auto' };
+  assert.equal(baselineEvidence(codec).state, 'verified');
+  assert.equal(baselineEvidence({ ...codec, cameraMode: null }).state, 'unavailable');
+  assert.equal(baselineEvidence({ ...codec, cameraMode: null, macroMode: 'Off' }).state, 'failed');
+  assert.deepEqual(prerequisiteProgress(items, confirmations, { ...codec, httpClientTrust: false }), {
+    confirmed: items.length,
+    total: items.length,
+    blocked: true,
+  });
+});
+
+test('resource links follow the registration path, topology and supported switch model', () => {
+  assert.match(installationGuide('cloud').href, /CloudInstallationGuide\.pdf$/);
+  assert.match(installationGuide('premise').href, /PremiseInstallationGuide\.pdf$/);
+  assert.ok(supportedSwitches('two-way').some(([model]) => model === 'C9200CX-8P'));
+  assert.ok(supportedSwitches('three-way').every(([model]) => model !== 'C9200CX-8P'));
+  const threeWay = prerequisites({
+    registration: 'premise',
+    topology: 'three-way',
+    schedulerPanels: true,
+    switchModel: 'C9200CX-12P',
+  });
+  assert.match(threeWay.find(({ id }) => id === 'wiring').links[0].href, /#three-way-wiring-diagrams$/);
+  assert.match(threeWay.find(({ id }) => id === 'switch-usb').links[0].href, /\/3Way\/C9200CX-12P\/ciscortr\.cfg$/);
+});
