@@ -44,6 +44,12 @@ h1, h2, p, dl, ul { margin: 0; }
   align-items: start;
 }
 
+.installer-shell:has(.home-page:not([hidden])) {
+  height: 100dvh;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .frame {
   display: flex;
   min-height: 100dvh;
@@ -55,6 +61,11 @@ h1, h2, p, dl, ul { margin: 0; }
 }
 
 .installer-page { flex: 1 0 auto; }
+
+.frame:has(.home-page:not([hidden])) {
+  min-height: 0;
+  align-self: stretch;
+}
 
 .installation-rail {
   position: sticky;
@@ -178,8 +189,24 @@ h1 {
   color: #b8e8d3;
 }
 
+.home-page {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.home-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 8px 18px 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
+.home-scroll:focus-visible { outline-offset: -3px; }
 .home-panel { max-width: 660px; }
-[data-page="home"] { display: flex; flex-direction: column; }
 .home-list { padding-left: 20px; margin-top: 12px; line-height: 1.65; }
 .home-wizard { margin-block: 12px 20px; color: var(--muted); line-height: 1.5; }
 
@@ -244,9 +271,12 @@ h1 {
 }
 
 .home-actions {
+  flex: 0 0 auto;
   justify-content: flex-end;
-  margin-top: auto;
-  padding: 24px 32px 13px 0;
+  margin-top: 0;
+  padding: 10px 32px 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .installer-page a { color: var(--accent-active); }
@@ -434,6 +464,11 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 
 .site-footer a { color: var(--accent-active); }
 
+.frame:has(.home-page:not([hidden])) .site-footer {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
+
 @media (max-width: 1050px) {
   .prerequisite-layout {
     grid-template-areas: "warning" "checklist";
@@ -448,6 +483,7 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 
 @media (max-width: 760px) {
   .installer-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .installer-shell:has(.home-page:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
   .frame { min-height: 0; align-self: stretch; }
   .installation-rail { position: static; height: auto; padding: 14px 12px 11px; }
   .installation-steps { margin-top: 11px; }

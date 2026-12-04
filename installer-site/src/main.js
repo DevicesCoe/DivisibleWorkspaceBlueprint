@@ -65,7 +65,7 @@ function showPage(name) {
   if (name === 'configuration') renderConfigurationRoom();
   if (name === 'deployment') renderDeploymentReview();
   window.scrollTo(0, 0);
-  pages[index].querySelector('h1').focus({ preventScroll: true });
+  pages[index].querySelector('h1').focus();
 }
 
 const topology = byId('topology');
