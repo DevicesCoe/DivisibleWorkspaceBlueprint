@@ -1,6 +1,6 @@
 # Divisible Workspace Blueprint Installer
 
-The web app includes the repository README, records prerequisite certifications, verifies the Primary Codec over a read-only connection, and then presents room settings and release selection. The on-device Setup Wizard remains an independent installation path.
+The web app includes the repository README, verifies the selected release, records prerequisite certifications, and checks the Primary Codec over a read-only connection before presenting room settings. The on-device Setup Wizard remains an independent installation path.
 
 ## Run locally
 
@@ -10,13 +10,13 @@ npm test
 npm run dev
 ```
 
-`npm run dev` uses two sample releases for offline work. To browse official releases on localhost, run `npm run dev:releases`. It downloads and verifies the release assets at startup and serves them locally. The release selector on **Configuration** is available before connecting to a codec. To preview a packaged fixture build, run `npm run build:fixtures` followed by `npm run preview:fixtures`. Fixture builds go to `dist-fixtures/`.
+`npm run dev` uses two sample releases for offline work. To browse official releases on localhost, run `npm run dev:releases`. It downloads and verifies the release assets at startup and serves them locally. To preview a packaged fixture build, run `npm run build:fixtures` followed by `npm run preview:fixtures`. Fixture builds go to `dist-fixtures/`.
 
 The default installer address is `http://localhost:5180`. When local developer tools are installed, the bottom-right gear can skip pages or simulate equipment checks and deployment without hardware. Use **Prerequisites** to select the room layout and certify the sample checklist before simulating a deployment. Local tools live in the Git-ignored `.local/` directory.
 
 ## Prepare the room
 
-Use the wiring diagram for the chosen topology and provision the Catalyst from the matching `ciscortr.cfg`. Save its running configuration to startup config. Open the installation guide linked on **Prerequisites** for the registration type.
+Select and verify the release on **Prerequisites** before certifying the checklist or signing in to a codec. For the built-in official releases, the installation guides, hardware references, and switch files link to the selected release’s source revision. Use the wiring diagram for the chosen topology and provision the Catalyst from the matching `ciscortr.cfg`. Save its running configuration to startup config. Review the checklist again when changing releases.
 
 - **Cloud or Hybrid**. Create the Control Hub baseline template, register the codecs in their workspaces, then apply the template and create the local Node administrator account on each Node.
 - **Premise**. Register the codecs with the deployment’s call-control system. Create the local administrator account on each Node and apply the baseline settings from the codec Web UI.
@@ -52,7 +52,7 @@ Each compatible stable release attaches `release-manifest.json` and the four nam
 }
 ```
 
-The build excludes drafts and prereleases. The official `DevicesCoe/DivisibleWorkspaceBlueprint` releases 0.10.3 and 0.10.2 use their published, commit-pinned macro files with a generated manifest and pre-recorded SHA-256 digests. Other releases require the attached manifest and assets. A supported release with incomplete or altered assets fails packaging.
+The build excludes drafts and prereleases. The official `DevicesCoe/DivisibleWorkspaceBlueprint` releases 0.10.3, 0.10.2, and 0.10.1 use their published, commit-pinned macro files with a generated manifest and pre-recorded SHA-256 digests. The 0.9.x series uses the legacy `DWS_AZM_Lib.js` audio module and requires a different installer payload. Other releases need the attached manifest and assets. A supported release with incomplete or altered assets fails packaging.
 
 ## GitHub Pages preview
 

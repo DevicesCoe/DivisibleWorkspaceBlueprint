@@ -12,6 +12,11 @@ const pinnedSourceReleases = {
     commit: '0c1564f2d51b381b2153d396c75874b4ea7344b7',
     images: 'a82d21a7ad0e792f7ceb1605d7a1ef1b24f7f33d0759647712f9fe94ac87ffb3',
   },
+  '0.10.1': {
+    commit: '699ef83ba13dc88f13eaf4e062f1d880d9a412c9',
+    core: 'a865ab6c35d1126c0d9f5216fe0601142247adde55bce883e138bf06a148041b',
+    images: 'ba081cc2ad830fa5082c1e580c6f4f69f3a79799fda602a2701588b3a65deaf9',
+  },
 };
 
 function digest(bytes) {
@@ -99,13 +104,13 @@ async function packageRelease(tag, publishedAt, loadAsset) {
 async function packagePinnedRelease(release, pinned, { fetchAsset, signal }) {
   const files = Object.entries(runtimeFiles).map(([name, scope]) => ({ name, scope }));
   const expected = {
-    'DWS_Core.js': 'acb47f24bab359ebaef14d001fc18f1223dd097f39b475b3cd4aec6a46f90c45',
+    'DWS_Core.js': pinned.core ?? 'acb47f24bab359ebaef14d001fc18f1223dd097f39b475b3cd4aec6a46f90c45',
     'DWS_Audio.js': 'a8829f70cb3d26a60d7f6540ef4d432dcaea918ac3556723aefbdcfbf745771e',
     'DWS_Images.js': pinned.images,
     'DWS_Node.js': 'da09523a2676c1f2d8be4e45c5c2f823a94c0ae9e71180f8c8b0573202aa7de9',
   };
   const tag = release.tag_name;
-  return packageRelease(tag, release.published_at, async (name) => {
+  const packaged = await packageRelease(tag, release.published_at, async (name) => {
     if (name === manifestName) return Buffer.from(JSON.stringify({ version: 1, tag, files }));
     const url = new URL('https://raw.githubusercontent.com/' + upstreamPublisher + '/' + pinned.commit + '/macros/' + name);
     const response = await fetchAsset(url, { redirect: 'error', signal });
@@ -114,6 +119,8 @@ async function packagePinnedRelease(release, pinned, { fetchAsset, signal }) {
     if (digest(bytes) !== expected[name]) throw new Error(name + ' failed the pinned SHA-256 check for ' + tag + '.');
     return bytes;
   });
+  packaged.entry.prerequisiteRef = pinned.commit;
+  return packaged;
 }
 
 export async function packagePublishedReleases(repository, {

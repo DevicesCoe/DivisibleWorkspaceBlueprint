@@ -54,21 +54,23 @@ export function supportedSwitches(topology) {
   return topology === 'three-way' ? switchModels.slice(1) : switchModels;
 }
 
-export function installationGuide(registration) {
+export function installationGuide(registration, prerequisiteRef = 'main') {
+  const folder = repository + '/blob/' + prerequisiteRef + '/';
   return registration === 'cloud'
-    ? { label: 'Cloud and Hybrid installation guide', href: repository + '/blob/main/CloudInstallationGuide.pdf' }
-    : { label: 'Premise installation guide', href: repository + '/blob/main/PremiseInstallationGuide.pdf' };
+    ? { label: 'Cloud and Hybrid installation guide', href: folder + 'CloudInstallationGuide.pdf' }
+    : { label: 'Premise installation guide', href: folder + 'PremiseInstallationGuide.pdf' };
 }
 
-export function prerequisites({ registration, topology, schedulerPanels, switchModel }) {
+export function prerequisites({ registration, topology, schedulerPanels, switchModel, prerequisiteRef = 'main' }) {
   const threeWay = topology === 'three-way';
   const nodeLabel = threeWay ? 'both Node Codecs' : 'the Node Codec';
   const cloud = registration === 'cloud';
+  const referenceReadme = repository + '/blob/' + prerequisiteRef + '/README.md';
   const wiringLink = {
     label: 'Wiring diagrams',
-    href: repository + '/blob/main/README.md#' + (threeWay ? 'three' : 'two') + '-way-wiring-diagrams',
+    href: referenceReadme + '#' + (threeWay ? 'three' : 'two') + '-way-wiring-diagrams',
   };
-  const switchFolder = '/main/switch-configs/' + (threeWay ? '3Way' : '2Way');
+  const switchFolder = '/' + prerequisiteRef + '/switch-configs/' + (threeWay ? '3Way' : '2Way');
   const matchingSwitch = supportedSwitches(topology).some(([model]) => model === switchModel);
   const switchLink = matchingSwitch
     ? { label: 'Open ciscortr.cfg for ' + switchModel, href: repository + '/blob' + switchFolder + '/' + switchModel + '/ciscortr.cfg' }
@@ -118,7 +120,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
   return [
     { ...wiring, links: [
       wiringLink,
-      { label: 'Supported hardware', href: repository + '/blob/main/README.md#supported-hardware-top' },
+      { label: 'Supported hardware', href: referenceReadme + '#supported-hardware-top' },
     ] },
     { ...switchSetup[0], links: [switchLink] },
     switchSetup[1],

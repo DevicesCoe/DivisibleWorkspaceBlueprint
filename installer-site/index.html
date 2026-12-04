@@ -74,6 +74,22 @@
             <p id="warning-progress"></p>
           </aside>
           <div class="panel checklist-panel">
+            <section class="prerequisite-release" aria-labelledby="release-heading">
+              <div class="panel-heading">
+                <div>
+                  <h2 id="release-heading">Blueprint release</h2>
+                  <p>Choose a release before certifying the checklist.</p>
+                </div>
+                <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/releases" target="_blank" rel="noopener noreferrer">View GitHub releases</a>
+              </div>
+              <label id="release-field" hidden>
+                <span>Release version</span>
+                <select id="release" aria-describedby="release-status"></select>
+              </label>
+              <p id="release-status" class="status" role="status" aria-live="polite">Loading the release catalog…</p>
+              <ul id="release-files" class="release-files" hidden></ul>
+            </section>
+
             <fieldset class="room-details">
               <legend>Room details</legend>
               <label>
@@ -121,7 +137,7 @@
         <dialog id="certification-dialog" aria-labelledby="certification-heading" aria-describedby="certification-description">
           <form method="dialog">
             <h2 id="certification-heading">Confirm your prerequisite certifications</h2>
-            <p id="certification-description">By continuing, you certify that every checked statement is accurate and true for this room. Incomplete or inaccurate prerequisites can prevent a successful installation.</p>
+            <p id="certification-description">By continuing, you certify that every checked statement is accurate and true for this room and release <strong id="certification-release"></strong>. Incomplete or inaccurate prerequisites can prevent a successful installation.</p>
             <div class="page-actions">
               <button value="cancel" autofocus>Review checklist</button>
               <button value="certify" class="primary">Certify and continue</button>
@@ -134,6 +150,7 @@
         <div class="page-heading">
           <h1 id="configuration-heading" tabindex="-1">Configuration</h1>
           <p>Verify the Primary Codec and discover its hardware before entering room settings.</p>
+          <p id="configuration-release"></p>
         </div>
 
         <section class="panel codec-preflight" aria-labelledby="codec-heading">
@@ -183,77 +200,60 @@
           </div>
         </section>
 
-        <div class="workspace configuration-workspace">
-          <form id="room-configuration" class="panel" autocomplete="off" novalidate hidden>
-            <div class="panel-heading">
-              <div>
-                <h2>Room settings</h2>
-                <p id="configuration-room"></p>
-              </div>
+        <form id="room-configuration" class="panel configuration-settings" autocomplete="off" novalidate hidden>
+          <div class="panel-heading">
+            <div>
+              <h2>Room settings</h2>
+              <p id="configuration-room"></p>
             </div>
+          </div>
+          <div class="configuration-fields">
+            <label>
+              <span>Default camera automation</span>
+              <select id="camera-automation">
+                <option>On</option>
+                <option>Off</option>
+              </select>
+            </label>
+            <label>
+              <span>Presenter microphone</span>
+              <select id="presenter-mic" required>
+                <option value="">Select the presenter microphone</option>
+              </select>
+            </label>
+            <label class="scheduler-toggle">
+              <input id="audio-ducking" type="checkbox">
+              <span>Enable automatic microphone ducking for USB or analog audio</span>
+            </label>
+          </div>
+          <div id="node-settings"></div>
+          <fieldset class="codec-settings">
+            <legend>Runtime credentials</legend>
+            <p class="field-note">Use the same local administrator account on all Node Codecs. The switch account must have access to RESTCONF.</p>
             <div class="configuration-fields">
               <label>
-                <span>Default camera automation</span>
-                <select id="camera-automation">
-                  <option>On</option>
-                  <option>Off</option>
-                </select>
+                <span>Common Node username</span>
+                <input id="runtime-node-user" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="none" required>
               </label>
               <label>
-                <span>Presenter microphone</span>
-                <select id="presenter-mic" required>
-                  <option value="">Select the presenter microphone</option>
-                </select>
+                <span>Common Node password</span>
+                <input id="runtime-node-password" type="password" maxlength="256" autocomplete="off" required>
               </label>
-              <label class="scheduler-toggle">
-                <input id="audio-ducking" type="checkbox">
-                <span>Enable automatic microphone ducking for USB or analog audio</span>
+              <label>
+                <span>Switch username</span>
+                <input id="runtime-switch-user" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+              </label>
+              <label>
+                <span>Switch password</span>
+                <input id="runtime-switch-password" type="password" maxlength="256" autocomplete="off" required>
+              </label>
+              <label>
+                <span>Advanced Settings PIN</span>
+                <input id="advanced-pin" type="password" inputmode="numeric" pattern="[0-9]+" autocomplete="off" required>
               </label>
             </div>
-            <div id="node-settings"></div>
-            <fieldset class="codec-settings">
-              <legend>Runtime credentials</legend>
-              <p class="field-note">Use the same local administrator account on all Node Codecs. The switch account must have access to RESTCONF.</p>
-              <div class="configuration-fields">
-                <label>
-                  <span>Common Node username</span>
-                  <input id="runtime-node-user" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="none" required>
-                </label>
-                <label>
-                  <span>Common Node password</span>
-                  <input id="runtime-node-password" type="password" maxlength="256" autocomplete="off" required>
-                </label>
-                <label>
-                  <span>Switch username</span>
-                  <input id="runtime-switch-user" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="none" required>
-                </label>
-                <label>
-                  <span>Switch password</span>
-                  <input id="runtime-switch-password" type="password" maxlength="256" autocomplete="off" required>
-                </label>
-                <label>
-                  <span>Advanced Settings PIN</span>
-                  <input id="advanced-pin" type="password" inputmode="numeric" pattern="[0-9]+" autocomplete="off" required>
-                </label>
-              </div>
-            </fieldset>
-          </form>
-
-          <section class="panel" aria-labelledby="release-heading">
-            <div class="panel-heading">
-              <div>
-                <h2 id="release-heading">Blueprint release</h2>
-                <p>Select the version for this installation.</p>
-              </div>
-            </div>
-            <label id="release-field" hidden>
-              <span>Release version</span>
-              <select id="release"></select>
-            </label>
-            <p id="release-status" class="status" role="status" aria-live="polite">Loading the release catalog…</p>
-            <ul id="release-files" class="release-files" hidden></ul>
-          </section>
-        </div>
+          </fieldset>
+        </form>
 
         <p id="equipment-status" class="status" role="status" aria-live="polite" hidden></p>
         <div class="page-actions">

@@ -35,6 +35,8 @@ export function validateManifest(manifest, tag) {
 function validEntry(entry) {
   if (!isRecord(entry) || !isReleaseTag(entry.tag) || !Number.isFinite(Date.parse(entry.publishedAt)) ||
       !isSha256(entry.manifestSha256) || !hasRuntimeFiles(entry.files)) return false;
+  if (entry.prerequisiteRef !== undefined &&
+      (typeof entry.prerequisiteRef !== 'string' || !/^[a-f0-9]{40}$/.test(entry.prerequisiteRef))) return false;
   return entry.files.every((file) => file.scope === runtimeFiles[file.name] && isSha256(file.sha256));
 }
 
@@ -88,5 +90,5 @@ export async function verifyRelease(catalogUrl, release, { fetchAsset = fetch, s
     source: await loadVerified(file.name, release.files.find((asset) => asset.name === file.name).sha256),
   })));
   if (files.some((file) => !file.source.trim())) throw new Error('Release ' + release.tag + ' contains an empty macro.');
-  return { tag: release.tag, files };
+  return { tag: release.tag, prerequisiteRef: release.prerequisiteRef, files };
 }

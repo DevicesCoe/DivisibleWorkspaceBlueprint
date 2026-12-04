@@ -104,6 +104,7 @@ function room() {
     registration: registration.value,
     schedulerPanels: schedulers.checked,
     switchModel: switchModel.value,
+    prerequisiteRef: verifiedRelease?.prerequisiteRef,
   };
 }
 
@@ -121,6 +122,7 @@ function currentProgress() {
 }
 
 function incompletePrerequisites() {
+  if (!verifiedRelease) return 'Choose a verified Blueprint release before continuing.';
   const { confirmed, total } = currentProgress();
   const remaining = total - confirmed;
   if (!remaining && switchModel.value) return '';
@@ -136,7 +138,7 @@ function renderProgress() {
   const failed = blocked || equipment?.switch.state === 'failed' ||
     equipment?.nodes.some((check) => check.state !== 'verified');
   const summary = confirmed + ' of ' + total + ' confirmed';
-  byId('prerequisite-warning').hidden = confirmed === total && Boolean(switchModel.value) && !failed;
+  byId('prerequisite-warning').hidden = Boolean(verifiedRelease && confirmed === total && switchModel.value && !failed);
   byId('warning-progress').textContent = failed ? 'Resolve the device checks.' : summary;
   byId('progress').textContent = [summary, failed ? 'Resolve the device checks' : resetNotice].filter(Boolean).join(' · ');
   if (!prerequisiteFeedback.hidden) setStatus(prerequisiteFeedback, 'failed', incompletePrerequisites());
@@ -184,14 +186,15 @@ function updatePrerequisiteChecks(items) {
     const reason = prerequisiteDependency(item, items, confirmations, switchModel.value);
     const dependency = byId('dependency-' + item.id);
     checkbox.checked = confirmations.has(item.id);
-    checkbox.disabled = Boolean(reason);
+    checkbox.disabled = !verifiedRelease || Boolean(reason);
     dependency.textContent = reason;
     dependency.hidden = !reason;
   }
 }
 
 function renderChecklist() {
-  byId('installation-guide').replaceChildren(externalLink(installationGuide(registration.value)));
+  const guide = installationGuide(registration.value, verifiedRelease?.prerequisiteRef);
+  byId('installation-guide').replaceChildren(externalLink(guide));
   const items = prerequisites(room());
   const rows = items.map((item) => {
     const checkbox = element('input');
@@ -522,6 +525,7 @@ pages[1].querySelector('[data-next]').addEventListener('click', () => {
   if (message) {
     prerequisiteFeedback.focus();
   } else {
+    byId('certification-release').textContent = verifiedRelease.tag;
     certificationDialog.returnValue = '';
     certificationDialog.showModal();
   }
@@ -549,7 +553,7 @@ configurationForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (equipmentAttempt) return;
   const message = incompletePrerequisites();
-  if (message && !previewCodec) {
+  if (message && (!previewCodec || !verifiedRelease)) {
     showPage('prerequisites');
     setStatus(prerequisiteFeedback, 'failed', message);
     prerequisiteFeedback.focus();
@@ -642,10 +646,13 @@ let session;
 function renderConnectionControls() {
   const locked = Boolean(attempt || session);
   for (const input of [hostInput, serialInput, usernameInput, passwordInput]) input.disabled = locked;
-  connectButton.disabled = locked;
+  connectButton.disabled = locked || !verifiedRelease;
   connectButton.hidden = Boolean(session) && !attempt;
   disconnectButton.hidden = !locked;
   disconnectButton.textContent = attempt ? 'Cancel' : 'Disconnect';
+  byId('configuration-release').textContent = verifiedRelease
+    ? 'Blueprint release ' + verifiedRelease.tag
+    : 'Verify a release in Prerequisites before connecting.';
 }
 
 function renderCodecHardware(observed) {
@@ -748,8 +755,8 @@ function invalidateConfiguration() {
   renderSteps();
 }
 
-function resetConfirmations() {
-  resetNotice = confirmations.size ? 'Confirm again for the updated room' : '';
+function resetConfirmations(message = 'Confirm again for the updated room') {
+  resetNotice = confirmations.size ? message : '';
   confirmations.clear();
   certifiedNodes = undefined;
   invalidateConfiguration();
@@ -803,7 +810,7 @@ disconnectButton.addEventListener('click', () => {
 
 codecForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (attempt || session) return;
+  if (attempt || session || !verifiedRelease) return;
   syncTarget();
   let host;
   try {
@@ -882,7 +889,8 @@ async function verifySelectedRelease() {
   const controller = new AbortController();
   releaseCheck = controller;
   verifiedRelease = undefined;
-  if (currentPage === 'deployment') renderDeploymentReview();
+  renderConnectionControls();
+  renderChecklist();
   releaseFiles.hidden = true;
   releaseFiles.replaceChildren();
 
@@ -910,7 +918,10 @@ async function verifySelectedRelease() {
   } catch (error) {
     if (releaseCheck === controller) setStatus(releaseStatus, 'failed', 'Release unavailable. ' + error.message);
   } finally {
-    if (releaseCheck === controller && currentPage === 'deployment') renderDeploymentReview();
+    if (releaseCheck === controller) {
+      renderConnectionControls();
+      renderChecklist();
+    }
   }
 }
 
@@ -927,7 +938,12 @@ async function initializeReleases() {
       releaseSelector.append(option);
     }
     byId('release-field').hidden = false;
-    releaseSelector.addEventListener('change', verifySelectedRelease);
+    releaseSelector.addEventListener('change', () => {
+      verifiedTarget = undefined;
+      resetConfirmations('Confirm again for the selected release');
+      clearConnection('', '', { keepUsername: true });
+      void verifySelectedRelease();
+    });
     await verifySelectedRelease();
   } catch (error) {
     setStatus(releaseStatus, 'failed', 'Release catalog unavailable. ' + error.message);

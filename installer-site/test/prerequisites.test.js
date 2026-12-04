@@ -48,6 +48,15 @@ test('resource links follow the registration path, topology and supported switch
   assert.match(threeWay.find(({ id }) => id === 'switch-usb').links[0].href, /\/3Way\/C9200CX-12P\/ciscortr\.cfg$/);
 });
 
+test('guides and prerequisite files follow the verified release revision', () => {
+  const ref = '699ef83ba13dc88f13eaf4e062f1d880d9a412c9';
+  assert.ok(installationGuide('cloud', ref).href.endsWith('/' + ref + '/CloudInstallationGuide.pdf'));
+  const items = prerequisites({ registration: 'cloud', topology: 'two-way', switchModel: 'C9200CX-8P', prerequisiteRef: ref });
+  const roomLinks = items.filter(({ id }) => ['wiring', 'switch-usb'].includes(id)).flatMap(({ links }) => links);
+  assert.equal(roomLinks.length, 3);
+  assert.ok(roomLinks.every(({ href }) => href.includes('/blob/' + ref + '/')));
+});
+
 test('switch-dependent confirmations stay locked until their required steps are complete', () => {
   const items = prerequisites({ registration: 'cloud', topology: 'two-way', schedulerPanels: true });
   const item = (id) => items.find((candidate) => candidate.id === id);

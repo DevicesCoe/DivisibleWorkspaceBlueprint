@@ -389,8 +389,8 @@ input[type="checkbox"] {
 #codec-form { display: grid; gap: 13px; }
 #primary-connection-target { margin-bottom: 14px; }
 .codec-preflight { max-width: 820px; }
-.configuration-workspace { margin-top: 18px; }
-.configuration-workspace:has(#room-configuration[hidden]) { grid-template-columns: minmax(0, 820px); }
+.configuration-settings { margin-top: 18px; max-width: 820px; }
+.prerequisite-release { margin-bottom: 20px; }
 #codec-hardware { margin-top: 7px; color: var(--muted); }
 .discovery-list { padding-left: 18px; }
 .discovery-list + .discovery-list, .discovery-list + p { margin-top: 7px; }

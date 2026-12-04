@@ -46,6 +46,16 @@ test('rejects a missing or altered file and an unsupported manifest', async () =
   await assert.rejects(verifyRelease(catalogUrl, { ...older.entry, manifestSha256 }, { fetchAsset }), /unsupported/);
 });
 
+test('passes through a valid prerequisite revision only for verified release assets', async () => {
+  const packages = await packageFixtures();
+  const [release] = packages;
+  const fetchAsset = siteResponses(packages);
+  const prerequisiteRef = '699ef83ba13dc88f13eaf4e062f1d880d9a412c9';
+  const verified = await verifyRelease(catalogUrl, { ...release.entry, prerequisiteRef }, { fetchAsset });
+  assert.equal(verified.prerequisiteRef, prerequisiteRef);
+  await assert.rejects(verifyRelease(catalogUrl, { ...release.entry, prerequisiteRef: '../main' }, { fetchAsset }), /compatible release/);
+});
+
 test('packages only compatible stable release assets and keeps the GitHub token off download redirects', async () => {
   const [release] = await packageFixtures();
   const contents = [...release.assets];
