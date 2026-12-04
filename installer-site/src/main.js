@@ -418,9 +418,11 @@ function renderDeploymentReview() {
     message = 'Wait for active calls to end before deployment.';
   } else if (pagesPreview) {
     message = 'Review complete. This Pages preview supports read-only equipment checks.';
+  } else if (previewCodec && previewDeployment) {
+    canDeploy = true;
+    message = 'Release assets verified. Ready to simulate deployment.';
   } else if (catalog?.fixture) {
-    canDeploy = Boolean(previewCodec && previewDeployment);
-    message = canDeploy ? 'Sample release verified. Ready to simulate deployment.' : 'Sample release verified for preview.';
+    message = 'Sample release verified for preview.';
   } else if (codec && primaryCredentials) {
     canDeploy = true;
     state = 'verified';
@@ -675,7 +677,7 @@ function renderCodec() {
   const observed = codec ?? previewCodec;
   const issues = inspectionIssues(observed);
   const showSettings = Boolean(observed) && !issues.length;
-  byId('configuration-settings').hidden = !showSettings;
+  configurationForm.hidden = !showSettings;
   byId('continue-to-review').hidden = !showSettings;
   setStatus(byId('codec-issues'), 'failed', issues.join(' '));
   const observations = byId('codec-observations');
@@ -945,7 +947,8 @@ renderConnectionControls();
 void initializeReleases();
 void loadReadme(byId('readme-content'));
 
-if (import.meta.env.MODE === 'fixtures' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+if ((import.meta.env.MODE === 'fixtures' || import.meta.env.MODE === 'local-releases') &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   const localTools = import.meta.glob('../.local/dev-tools.js');
   void localTools['../.local/dev-tools.js']?.().then(({ mountDevTools }) => mountDevTools({
     showPage,

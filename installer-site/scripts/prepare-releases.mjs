@@ -5,9 +5,10 @@ import { createCatalog, packageFixtures, packagePublishedReleases, upstreamPubli
 
 const site = fileURLToPath(new URL('../', import.meta.url));
 const fixture = process.argv.includes('--fixtures');
-const generated = join(site, fixture ? '.generated-fixtures' : '.generated');
 const pages = process.argv.includes('--pages');
-const repository = process.env.DWS_RELEASE_REPO?.trim() || (pages ? upstreamPublisher : '');
+const localReleases = process.argv.includes('--local-releases');
+const generated = join(site, localReleases ? '.generated-releases' : (fixture ? '.generated-fixtures' : '.generated'));
+const repository = process.env.DWS_RELEASE_REPO?.trim() || (pages || localReleases ? upstreamPublisher : '');
 
 const packages = fixture
   ? await packageFixtures()

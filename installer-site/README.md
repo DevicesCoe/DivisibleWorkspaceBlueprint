@@ -10,7 +10,7 @@ npm test
 npm run dev
 ```
 
-Development uses two clearly labeled sample releases. To preview a packaged build of those fixtures, run `npm run build:fixtures` followed by `npm run preview:fixtures`. Fixture builds go to `dist-fixtures/`.
+`npm run dev` uses two sample releases for offline work. To browse official releases on localhost, run `npm run dev:releases`. It downloads and verifies the release assets at startup and serves them locally. The release selector on **Configuration** is available before connecting to a codec. To preview a packaged fixture build, run `npm run build:fixtures` followed by `npm run preview:fixtures`. Fixture builds go to `dist-fixtures/`.
 
 The default installer address is `http://localhost:5180`. When local developer tools are installed, the bottom-right gear can skip pages or simulate equipment checks and deployment without hardware. Use **Prerequisites** to select the room layout and certify the sample checklist before simulating a deployment. Local tools live in the Git-ignored `.local/` directory.
 

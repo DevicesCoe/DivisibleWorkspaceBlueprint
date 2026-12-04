@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/prepare-releases.mjs --fixtures && vite --mode fixtures",
+    "dev:releases": "node scripts/prepare-releases.mjs --local-releases && vite --mode local-releases",
     "build": "node scripts/prepare-releases.mjs && vite build",
     "build:pages": "node scripts/prepare-releases.mjs --pages && vite build --mode pages-preview",
     "build:fixtures": "node scripts/prepare-releases.mjs --fixtures && vite build --mode fixtures",
