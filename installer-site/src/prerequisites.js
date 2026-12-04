@@ -149,7 +149,7 @@ const baselineSettings = [
   ['cameraMode', 'Video Input CameraConfigMode', 'Auto'],
 ];
 
-export function baselineEvidence(codec) {
+export function baselineEvidence(codec, label = 'Primary Codec') {
   if (!codec) return null;
 
   const failed = [];
@@ -164,8 +164,8 @@ export function baselineEvidence(codec) {
   }
 
   if (failed.length) return { state: 'failed', text: failed.join('. ') + '.' };
-  if (unavailable.length) return { state: 'unavailable', text: 'Primary Codec could not report ' + unavailable.join(', ') + '.' };
-  return { state: 'verified', text: 'Baseline settings verified on the Primary Codec. Confirm the Node Codec settings separately.' };
+  if (unavailable.length) return { state: 'unavailable', text: label + ' could not report ' + unavailable.join(', ') + '.' };
+  return { state: 'verified', text: 'Baseline settings verified on the ' + label + '.' };
 }
 
 export function prerequisiteProgress(items, confirmations, codec) {

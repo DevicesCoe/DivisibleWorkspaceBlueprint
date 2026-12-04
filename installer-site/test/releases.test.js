@@ -89,3 +89,24 @@ test('no publisher configured produces an empty production catalog without a req
   });
   assert.deepEqual(createCatalog(packages, false), { version: 1, fixture: false, releases: [] });
 });
+
+test('pinned official releases reject altered sources without passing GitHub credentials to source downloads', async () => {
+  const requests = [];
+  const fetchAsset = async (url, options) => {
+    requests.push(url.hostname);
+    if (url.hostname === 'api.github.com') {
+      return Response.json([{
+        tag_name: '0.10.3', draft: false, prerelease: false, published_at: '2026-01-01', assets: [],
+      }]);
+    }
+    assert.equal(url.hostname, 'raw.githubusercontent.com');
+    assert.equal(options.headers, undefined);
+    assert.equal(options.redirect, 'error');
+    assert.match(url.pathname, /\/545004fedece7cadb2c824f38d081e13c565a339\/macros\//);
+    return new Response('// Modified source');
+  };
+  await assert.rejects(packagePublishedReleases('DevicesCoe/DivisibleWorkspaceBlueprint', {
+    token: 'fixture-token', fetchAsset,
+  }), /pinned SHA-256 check/);
+  assert.deepEqual(requests, ['api.github.com', 'raw.githubusercontent.com']);
+});

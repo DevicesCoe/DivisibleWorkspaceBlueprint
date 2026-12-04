@@ -1,12 +1,13 @@
 import { copyFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { createCatalog, packageFixtures, packagePublishedReleases } from './release-catalog.mjs';
+import { createCatalog, packageFixtures, packagePublishedReleases, upstreamPublisher } from './release-catalog.mjs';
 
 const site = fileURLToPath(new URL('../', import.meta.url));
 const fixture = process.argv.includes('--fixtures');
 const generated = join(site, fixture ? '.generated-fixtures' : '.generated');
-const repository = process.env.DWS_RELEASE_REPO?.trim();
+const pages = process.argv.includes('--pages');
+const repository = process.env.DWS_RELEASE_REPO?.trim() || (pages ? upstreamPublisher : '');
 
 const packages = fixture
   ? await packageFixtures()
@@ -25,6 +26,8 @@ try {
   const content = join(staging, 'content');
   await mkdir(content);
   await copyFile(new URL('../../README.md', import.meta.url), join(content, 'README.md'));
+  await copyFile(new URL('../../LICENSE.txt', import.meta.url), join(staging, 'LICENSE.txt'));
+  if (pages) await writeFile(join(staging, '.nojekyll'), '');
   await rm(generated, { recursive: true, force: true });
   await rename(staging, generated);
 } finally {

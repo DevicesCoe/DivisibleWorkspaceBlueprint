@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/prepare-releases.mjs --fixtures && vite --mode fixtures",
     "build": "node scripts/prepare-releases.mjs && vite build",
+    "build:pages": "node scripts/prepare-releases.mjs --pages && vite build --mode pages-preview",
     "build:fixtures": "node scripts/prepare-releases.mjs --fixtures && vite build --mode fixtures",
     "preview": "vite preview",
     "preview:fixtures": "vite preview --mode fixtures",

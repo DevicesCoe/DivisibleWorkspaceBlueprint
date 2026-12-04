@@ -12,11 +12,26 @@ npm run dev
 
 Development uses two clearly labeled sample releases. To preview a packaged build of those fixtures, run `npm run build:fixtures` followed by `npm run preview:fixtures`. Fixture builds go to `dist-fixtures/`.
 
-When local developer tools are installed, the bottom-right gear appears on every localhost fixture page. It can skip pages or simulate Primary Codec, Node Codec, and switch checks. Local tools are loaded from the Git-ignored `.local/` directory.
+The default installer address is `http://localhost:5180`. When local developer tools are installed, the bottom-right gear can skip pages or simulate equipment checks and deployment without hardware. Use **Prerequisites** to select the room layout and certify the sample checklist before simulating a deployment. Local tools live in the Git-ignored `.local/` directory.
 
-The codec Web UI link opens the endpoint's HTTPS page for certificate trust. Connect from a computer on the codec's network with a RoomOS administrator account and the expected serial number. Allow local-network access if the browser prompts. Disconnect closes the read-only session and clears the sign-in fields.
+## Prepare the room
 
-**Verify and review** matches each Node Codec against its expected serial and reads Catalyst IOS XE status through the Primary Codec. If switch status is unavailable, the review shows the installer’s earlier switch certification. The review lists existing Blueprint macros and proposed settings and macro changes for each codec. Generated previews redact credentials and the Advanced Settings PIN.
+Use the wiring diagram for the chosen topology and provision the Catalyst from the matching `ciscortr.cfg`. Save its running configuration to startup config. Open the installation guide linked on **Prerequisites** for the registration type.
+
+- **Cloud or Hybrid**. Create the Control Hub baseline template, register the codecs in their workspaces, then apply the template and create the local Node administrator account on each Node.
+- **Premise**. Register the codecs with the deployment’s call-control system. Create the local administrator account on each Node and apply the baseline settings from the codec Web UI.
+
+Review each prerequisite and select its certification after completing the work or checking it on site. Continue and confirm that the certifications are accurate. If the Primary Codec cannot read switch status, the installer uses the switch certification already supplied. A detected failure requires correction before deployment.
+
+Open the installer from a computer that can reach every codec. The codec Web UI links open each device’s HTTPS page so you can verify its identity and establish certificate trust. Allow local-network access if the browser prompts. Enter the expected serial number and local administrator credentials. Disconnect closes the Primary session and clears sign-in credentials from the installer.
+
+## Review, deploy and recover
+
+**Verify and review** checks the Node identities and reads Catalyst IOS XE status through the Primary Codec. Review existing macros, the selected release and the proposed settings and macro changes per codec. Generated previews redact Node and switch credentials and the Advanced Settings PIN.
+
+In a deployment-enabled build, verify that every room is idle, confirm **Deploy**, and keep the installer open. The installer rechecks the release, endpoints and required settings, reads back staged files, and then verifies Split on each codec after restarting its macro runtime. An active Setup Wizard or an existing combined room requires attention in the codec UI first. The on-device Setup Wizard remains a separate installation option. Use its installation guide and prerequisites when choosing that path.
+
+If a deployment stops, use **Last deployment attempt** to identify the affected codec and stage. Inspect the relevant codec Web UI, correct the reported condition and return to **Configuration** to verify the equipment again before retrying. Already acknowledged changes may remain on the codecs. Keep the room out of service until every codec reports Split and the applicable post-install checks pass. Configure Presenter Track on the Primary Codec for presenter-based camera automation and verify the room’s controls and AV behavior against the installation guide.
 
 ## Build from published releases
 
@@ -37,4 +52,10 @@ Each compatible stable release attaches `release-manifest.json` and the four nam
 }
 ```
 
-The build excludes drafts, prereleases, and releases without an installer manifest. A release with an installer manifest and incomplete or altered assets fails packaging.
+The build excludes drafts and prereleases. The official `DevicesCoe/DivisibleWorkspaceBlueprint` releases 0.10.3 and 0.10.2 use their published, commit-pinned macro files with a generated manifest and pre-recorded SHA-256 digests. Other releases require the attached manifest and assets. A supported release with incomplete or altered assets fails packaging.
+
+## GitHub Pages preview
+
+Run `npm run build:pages` to build the read-only GitHub Pages preview with the official stable release catalog. The output in `dist/` includes `.nojekyll` and is ready to publish at the root of a dedicated `gh-pages` branch. In the publishing repository’s Pages settings, select **Deploy from a branch**, then **gh-pages** and **/(root)**. The application, release catalog and installer assets load from the published site’s own origin.
+
+After publication, verify the default release and an older release from the public URL, then check read-only access to a lab Primary Codec from that origin. Before enabling public deployment, verify both room layouts on lab hardware, including Node 2 recovery for Three Way and the observed Split and post-install checks. Use a standard publisher-configured build on a secure lab origin to exercise deployment.

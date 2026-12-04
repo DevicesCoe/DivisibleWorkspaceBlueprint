@@ -1,6 +1,19 @@
 import { createHash } from 'node:crypto';
 import { isReleaseTag, isSha256, manifestName, runtimeFiles, validateCatalog, validateManifest } from '../src/releases.js';
 
+export const upstreamPublisher = 'DevicesCoe/DivisibleWorkspaceBlueprint';
+// These stable releases predate installer assets. Each uses the four reviewed runtime files from its published tag.
+const pinnedSourceReleases = {
+  '0.10.3': {
+    commit: '545004fedece7cadb2c824f38d081e13c565a339',
+    images: '00b0d63c7afc27dc0f5de12c6cacc3a27f52835d8dc4dd813514e55fbaa56bee',
+  },
+  '0.10.2': {
+    commit: '0c1564f2d51b381b2153d396c75874b4ea7344b7',
+    images: 'a82d21a7ad0e792f7ceb1605d7a1ef1b24f7f33d0759647712f9fe94ac87ffb3',
+  },
+};
+
 function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
@@ -83,6 +96,26 @@ async function packageRelease(tag, publishedAt, loadAsset) {
   };
 }
 
+async function packagePinnedRelease(release, pinned, { fetchAsset, signal }) {
+  const files = Object.entries(runtimeFiles).map(([name, scope]) => ({ name, scope }));
+  const expected = {
+    'DWS_Core.js': 'acb47f24bab359ebaef14d001fc18f1223dd097f39b475b3cd4aec6a46f90c45',
+    'DWS_Audio.js': 'a8829f70cb3d26a60d7f6540ef4d432dcaea918ac3556723aefbdcfbf745771e',
+    'DWS_Images.js': pinned.images,
+    'DWS_Node.js': 'da09523a2676c1f2d8be4e45c5c2f823a94c0ae9e71180f8c8b0573202aa7de9',
+  };
+  const tag = release.tag_name;
+  return packageRelease(tag, release.published_at, async (name) => {
+    if (name === manifestName) return Buffer.from(JSON.stringify({ version: 1, tag, files }));
+    const url = new URL('https://raw.githubusercontent.com/' + upstreamPublisher + '/' + pinned.commit + '/macros/' + name);
+    const response = await fetchAsset(url, { redirect: 'error', signal });
+    if (!response.ok) throw new Error('Unable to load ' + name + ' from the pinned source for ' + tag + '.');
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (digest(bytes) !== expected[name]) throw new Error(name + ' failed the pinned SHA-256 check for ' + tag + '.');
+    return bytes;
+  });
+}
+
 export async function packagePublishedReleases(repository, {
   token = '',
   fetchAsset = fetch,
@@ -98,15 +131,19 @@ export async function packagePublishedReleases(repository, {
   const stable = releases.filter((release) =>
     release?.draft === false && release.prerelease === false && isReleaseTag(release.tag_name) &&
     typeof release.published_at === 'string' && Number.isFinite(Date.parse(release.published_at)) &&
-    Array.isArray(release.assets) && release.assets.some((asset) => asset?.name === manifestName));
-  if (!stable.length) throw new Error('No compatible published stable installer releases found in ' + repository + '.');
+    Array.isArray(release.assets));
 
   const packaged = [];
   for (const release of stable) {
-    packaged.push(await packageRelease(
-      release.tag_name, release.published_at, (name) => downloadAsset(repository, release, name, options),
-    ));
+    if (release.assets.some((asset) => asset?.name === manifestName)) {
+      packaged.push(await packageRelease(
+        release.tag_name, release.published_at, (name) => downloadAsset(repository, release, name, options),
+      ));
+    } else if (repository === upstreamPublisher && Object.hasOwn(pinnedSourceReleases, release.tag_name)) {
+      packaged.push(await packagePinnedRelease(release, pinnedSourceReleases[release.tag_name], options));
+    }
   }
+  if (!packaged.length) throw new Error('No compatible published stable installer releases found in ' + repository + '.');
   return packaged;
 }
 

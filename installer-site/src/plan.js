@@ -1,3 +1,5 @@
+import { basicToken } from './device.js';
+
 const redacted = '[redacted]';
 
 function macroSource(values) {
@@ -32,7 +34,7 @@ function nodeConfiguration(index, node, observed) {
   };
 }
 
-export function roomPlan({ target, room, settings, primary, nodeChecks, release }) {
+export function roomPlan({ target, room, settings, primary, nodeChecks, release }, credentials) {
   const version = release.tag.replace(/^v/, '');
   const { nodes, microphoneSource } = settings;
   const viaUsb = microphoneSource === 'usb';
@@ -44,9 +46,9 @@ export function roomPlan({ target, room, settings, primary, nodeChecks, release 
     COMBINED_BANNER: true,
     TRACKING_DEBUG: false,
     NWAY: room.topology === 'three-way' ? 'Three Way' : 'Two Way',
-    SWITCH_USERNAME: redacted,
-    SWITCH_PASSWORD: redacted,
-    MACRO_LOGIN: redacted,
+    SWITCH_USERNAME: credentials?.switch.username ?? redacted,
+    SWITCH_PASSWORD: credentials?.switch.password ?? redacted,
+    MACRO_LOGIN: credentials ? basicToken(credentials.nodes) : redacted,
     SWITCH_TYPE: switchPorts ? 'C9K-' + switchPorts : undefined,
     ...nodeConfiguration(1, nodes[0], nodeChecks[0]?.observed),
     ...nodeConfiguration(2, nodes[1], nodeChecks[1]?.observed),
@@ -59,7 +61,7 @@ export function roomPlan({ target, room, settings, primary, nodeChecks, release 
     MICS_HIGH_NODE2: 30,
     PRIMARY_DELAY: 0,
     AUTOMODE_DEFAULT: settings.automation,
-    UNLOCK_PIN: redacted,
+    UNLOCK_PIN: credentials?.pin ?? redacted,
     PRIMARY_VLAN: '100',
     NODE1_VLAN: '200',
     NODE2_VLAN: '300',
@@ -67,13 +69,33 @@ export function roomPlan({ target, room, settings, primary, nodeChecks, release 
     AUTO_DUCKING: settings.ducking ? 'On' : 'Off',
   };
 
+  const inputName = (index) => index === 0 ? 'Audience Camera'
+    : (nodes.length === 1 ? 'Secondary' : nodes[index - 1].alias) + ' Audience';
+  const primarySettings = [
+    [['Video', 'Output', 'Connector', 1, 'HDCPPolicy'], 'Off'],
+    [['Video', 'Output', 'Connector', 2, 'HDCPPolicy'], 'Off'],
+    [['Audio', 'ConnectorSetup'], 'Manual'],
+  ];
+  if (primary.platform === 'Codec Pro') {
+    for (const output of [1, 2]) primarySettings.push([['Video', 'Output', 'Connector', output, 'Resolution'], '1920_1080_60']);
+  }
+  for (let index = 0; index <= nodes.length; index += 1) {
+    const input = ['Video', 'Input', 'Connector', index + 1];
+    primarySettings.push(
+      [[...input, 'Name'], inputName(index)],
+      [[...input, 'CameraControl', 'Mode'], index ? 'Off' : 'On'],
+      [[...input, 'Visibility'], 'Never'],
+      [[...input, 'PresentationSelection'], 'Manual'],
+    );
+    if (index) primarySettings.push([[...input, 'InputSourceType'], 'Other']);
+  }
   const primaryChanges = [
     'Turn off HDCP on video outputs 1 and 2.',
     ...(primary.platform === 'Codec Pro' ? ['Set video outputs 1 and 2 to 1080p60.'] : []),
     'Set Audio Connector Setup to Manual.',
     'Label input 1 Audience Camera and enable camera control.',
-    ...nodes.map(({ alias }, index) =>
-      'Label input ' + (index + 2) + ' ' + (nodes.length === 1 ? 'Secondary Audience' : alias + ' Audience') +
+    ...nodes.map((_, index) =>
+      'Label input ' + (index + 2) + ' ' + inputName(index + 1) +
       ', set its source type to Other, and turn off camera control.'),
     'Hide the assigned video inputs from sharing and select presentations manually.',
     'Start DWS_Core with the room state set to Split.',
@@ -81,19 +103,23 @@ export function roomPlan({ target, room, settings, primary, nodeChecks, release 
   ];
 
   function runtimeFiles(scope, entry) {
-    return release.files.filter((file) => file.scope === scope).map(({ name }) => ({
+    return release.files.filter((file) => file.scope === scope).map(({ name, source }) => ({
       name,
       role: name === entry ? 'Save and activate' : 'Save as inactive module',
+      active: name === entry,
+      ...(credentials ? { content: source } : {}),
     }));
   }
 
   function generated(name, values) {
-    return { name, role: 'Generate and save as inactive module', content: macroSource(values) };
+    return { name, active: false, role: 'Generate and save as inactive module', content: macroSource(values) };
   }
 
   const primaryPlan = {
     label: 'Primary Codec',
     host: target.host,
+    serial: target.serial,
+    settings: primarySettings,
     changes: primaryChanges,
     macros: [
       ...runtimeFiles('primary', 'DWS_Core.js'),
@@ -108,6 +134,8 @@ export function roomPlan({ target, room, settings, primary, nodeChecks, release 
     return {
       label: 'Node ' + (index + 1) + ' · ' + node.alias,
       host: node.host,
+      serial: node.serial,
+      settings: [],
       changes: ['Start DWS_Node with the room state set to Split and the selected display count.', 'Restart the macro runtime.'],
       macros: [
         ...runtimeFiles('node', 'DWS_Node.js'),

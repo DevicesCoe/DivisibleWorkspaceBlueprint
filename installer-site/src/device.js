@@ -1,3 +1,5 @@
+import { baselineEvidence } from './prerequisites.js';
+
 const CONNECTION_RECOVERY =
   'Check the address and local network, allow local-network access for this site, trust the codec certificate in its Web UI, and verify the administrator credentials.';
 const switchStatusUrl = 'https://169.254.1.254/restconf/data/Cisco-IOS-XE-native:native?fields=version%3Bhostname';
@@ -25,8 +27,14 @@ export function normalizeSerial(value) {
   return value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
+export function basicToken({ username, password }) {
+  const bytes = new TextEncoder().encode(username + ':' + password);
+  return btoa(String.fromCharCode(...bytes));
+}
+
 export function openCodecSession(connect, { host, username, password }, {
   signal,
+  enableDeployment = false,
   onDisconnect = () => {},
   connectTimeout = 20_000,
   readTimeout = 8_000,
@@ -102,9 +110,11 @@ export function openCodecSession(connect, { host, username, password }, {
       resolve({
         close,
         readIdentity: () => read(() => xapi.status.get('SystemUnit Hardware Module SerialNumber'), scalarText),
+        readActiveCalls: () => read(() => xapi.status.get('SystemUnit State NumberOfActiveCalls'), count),
         readChecks: (threeWay = false) => readCodecChecks(xapi, read, threeWay),
-        readNodeChecks: () => collectReads(codecInventory(xapi, read)),
+        readNodeChecks: () => collectReads({ ...codecInventory(xapi, read), ...baselineReads(xapi, read) }),
         readSwitch: (credentials, allowInsecure) => readSwitch(xapi, read, credentials, allowInsecure),
+        ...(enableDeployment ? deploymentOperations(xapi, read) : {}),
       });
     }
 
@@ -113,6 +123,38 @@ export function openCodecSession(connect, { host, username, password }, {
     xapi.on('close', fail);
     signal?.addEventListener('abort', cancel, { once: true });
   });
+}
+
+function deploymentOperations(xapi, read) {
+  async function write(operation) {
+    const completed = await read(operation, (response) => {
+      const status = scalarText(response?.status ?? response?.Status);
+      return !status || status.toLowerCase() === 'ok';
+    });
+    if (completed !== true) throw new Error('The codec did not acknowledge the write.');
+  }
+
+  return {
+    readMacro: (name) => read(() => xapi.command('Macros Macro Get', { Name: name, Content: 'True' }), (response) => {
+      const record = Array.isArray(response?.Macro) ? response.Macro.find((macro) => macro.Name === name) : response?.Macro;
+      if (record?.Name !== name || typeof record.Content !== 'string') return null;
+      return { source: record.Content, active: booleanValue(record.Active) };
+    }),
+    setMacroActive: (name, active) => write(() => xapi.command('Macros Macro ' + (active ? 'Activate' : 'Deactivate'), { Name: name })),
+    saveMacro: (name, source) => write(() => xapi.command('Macros Macro Save', { Name: name, Overwrite: 'True', Transpile: 'False' }, source)),
+    readSetting: (path) => read(() => xapi.config.get(path), scalarText),
+    setSetting: (path, value) => write(() => xapi.config.set(path, value)),
+    restartRuntime: () => write(() => xapi.command('Macros Runtime Restart')),
+    runtimeRunning: () => read(() => xapi.command('Macros Runtime Status'), (result) => {
+      const value = scalarText(result?.RuntimeStatus ?? result?.Runtime ?? result?.State ?? result?.Status ?? result);
+      return ['running', 'started'].includes(value?.toLowerCase());
+    }),
+    readSplitWidget: () => read(() => xapi.status.get('UserInterface Extensions Widget'), (response) => {
+      const widgets = response?.Widget ?? response;
+      const records = Array.isArray(widgets) ? widgets : [widgets];
+      return scalarText(records.find((record) => scalarText(record?.WidgetId) === 'dws_state')?.Value);
+    }),
+  };
 }
 
 function scalar(value) {
@@ -240,15 +282,21 @@ async function readCodecChecks(xapi, read, threeWay) {
   const inventory = codecInventory(xapi, read);
   return collectReads({
     ...inventory,
-    httpClientMode: read(() => xapi.config.get('HttpClient Mode'), (value) => option(value, ['On', 'Off'])),
-    httpClientTrust: read(() => xapi.config.get('HttpClient AllowInsecureHTTPS'), booleanValue),
-    cameraMode: read(() => xapi.config.get('Video Input CameraConfigMode'), (value) => option(value, ['Auto', 'Manual'])),
+    ...baselineReads(xapi, read),
     videoInputs: Promise.all(inputs.map((input) =>
       read(() => xapi.status.get(['Video', 'Input', 'Connector', input, 'Connected']), booleanValue))),
     avIntegrator: inventory.platform.then((platform) => codecModel(platform) === 'Codec EQ'
       ? read(() => xapi.status.get('SystemUnit Software OptionKeys AVIntegrator'), booleanValue)
       : null),
   });
+}
+
+function baselineReads(xapi, read) {
+  return {
+    httpClientMode: read(() => xapi.config.get('HttpClient Mode'), (value) => option(value, ['On', 'Off'])),
+    httpClientTrust: read(() => xapi.config.get('HttpClient AllowInsecureHTTPS'), booleanValue),
+    cameraMode: read(() => xapi.config.get('Video Input CameraConfigMode'), (value) => option(value, ['Auto', 'Manual'])),
+  };
 }
 
 async function collectReads(checks) {
@@ -272,17 +320,18 @@ export async function verifyNodeCodec(connect, node, credentials, signal) {
 
     const observed = await session.readNodeChecks();
     const issues = platformIssues(observed);
+    const baseline = baselineEvidence(observed, 'Node Codec');
     if (observed.platform && codecModel(observed.platform) !== node.model) {
       issues.push('The Node reports ' + observed.platform + '. Check the selected model.');
     }
-    if (observed.macroMode === 'Off') issues.push('Enable Macros Mode on the Node.');
+    if (baseline.state === 'failed') issues.push(baseline.text);
     if (observed.activeCalls > 0) issues.push('Wait for the Node’s active calls to end.');
     if (issues.length) return { state: 'failed', message: issues.join(' '), observed };
     const unavailable = [
       !observed.platform && 'platform',
       roomOsCompatible(observed.roomOs) !== true && 'RoomOS version',
       observed.activeCalls === null && 'active-call state',
-      !observed.macroMode && 'Macros Mode',
+      baseline.state === 'unavailable' && 'baseline settings',
       observed.peripherals === null && 'peripheral inventory',
       observed.macros === null && 'macro inventory',
     ].filter(Boolean);
@@ -303,8 +352,7 @@ export async function verifyNodeCodec(connect, node, credentials, signal) {
 }
 
 async function readSwitch(xapi, read, { username, password }, allowInsecure) {
-  const credentials = new TextEncoder().encode(username + ':' + password);
-  const authorization = btoa(String.fromCharCode(...credentials));
+  const authorization = basicToken({ username, password });
   const result = await read(() => xapi.command('HttpClient Get', {
     Url: switchStatusUrl,
     Header: ['Accept: application/yang-data+json', 'Authorization: Basic ' + authorization],

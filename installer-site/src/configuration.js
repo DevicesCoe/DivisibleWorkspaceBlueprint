@@ -162,6 +162,7 @@ export function mountConfiguration(form) {
     return {
       nodes: { username: nodeUser.value.trim(), password: nodePassword.value },
       switch: { username: switchUser.value.trim(), password: switchPassword.value },
+      pin: pin.value,
     };
   }
 

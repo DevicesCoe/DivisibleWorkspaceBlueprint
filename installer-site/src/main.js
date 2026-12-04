@@ -3,6 +3,7 @@ import { version as installerVersion } from '../package.json';
 import './vendor/magnetic/token-theme-light-variables.css';
 import './styles.css';
 import { mountConfiguration } from './configuration.js';
+import { deployRoom } from './deploy.js';
 import { normalizeHost, normalizeSerial, openCodecSession, primaryCompatibilityIssues, verifyNodeCodec } from './device.js';
 import {
   baselineEvidence, installationGuide, prerequisiteDependency, prerequisiteProgress, prerequisites,
@@ -13,6 +14,8 @@ import { loadReadme } from './readme.js';
 import { roomPlan } from './plan.js';
 
 const byId = (id) => document.getElementById(id);
+const pagesPreview = import.meta.env.MODE === 'pages-preview';
+byId('pages-preview-note').hidden = !pagesPreview;
 byId('footer-year').textContent = String(new Date().getFullYear());
 byId('footer-version').textContent = installerVersion;
 
@@ -56,6 +59,7 @@ function renderSteps() {
 }
 
 function showPage(name) {
+  if (deploymentAttempt) return;
   const index = pages.findIndex((page) => page.dataset.page === name);
   if (index < 0) return;
   currentPage = name;
@@ -84,8 +88,15 @@ let resetNotice = '';
 let codec = null;
 let previewCodec = null;
 let previewEquipment;
+let previewDeployment;
 let equipment;
 let equipmentAttempt;
+let certifiedNodes;
+let deploymentAttempt;
+let deployedReview;
+let primaryCredentials;
+const deployButton = byId('deploy');
+const deployDialog = byId('deploy-confirmation');
 
 function room() {
   return {
@@ -137,7 +148,13 @@ function renderEvidence(preview = null) {
   const nodes = equipment?.nodes ?? [];
   const evidence = baselineEvidence(observed);
   const message = evidence && preview ? 'Simulated · ' + evidence.text : evidence?.text ?? '';
-  setStatus(byId('baseline-evidence'), evidence?.state ?? '', message);
+  const nodeBaseline = nodes.flatMap(({ observed: node }, index) => {
+    const result = baselineEvidence(node, 'Node ' + (index + 1));
+    return result ? [result] : [];
+  });
+  const baselineState = [evidence, ...nodeBaseline].some((result) => result?.state === 'failed') ? 'failed'
+    : ([evidence, ...nodeBaseline].some((result) => result?.state === 'unavailable') ? 'unavailable' : evidence?.state ?? '');
+  setStatus(byId('baseline-evidence'), baselineState, [message, ...nodeBaseline.map(({ text }) => text)].filter(Boolean).join(' '));
   const inputs = observed?.videoInputs ?? [];
   const wiring = [
     observed?.platform,
@@ -154,7 +171,9 @@ function renderEvidence(preview = null) {
     wiring.length ? (preview ? 'Simulated · ' : '') + [...wiring, ...primaryIssues].join(' · ') : '');
   const switchCheck = equipment?.switch;
   setStatus(byId('switch-provisioning-evidence'), switchCheck?.state ?? '', switchCheck ? switchSummary(switchCheck) : '');
-  setStatus(byId('node-accounts-evidence'), nodes.some((node) => node.state === 'failed') ? 'failed' : '',
+  const accountState = nodes.some((node) => node.state === 'failed') ? 'failed'
+    : (nodes.some((node) => node.state === 'unavailable') ? 'unavailable' : (nodes.length ? 'verified' : ''));
+  setStatus(byId('node-accounts-evidence'), accountState,
     nodes.map(({ message }, index) => 'Node ' + (index + 1) + ' · ' + message).join(' '));
   renderProgress();
 }
@@ -274,22 +293,28 @@ function peripheralSummary(observed) {
   return [microphones + (microphones === 1 ? ' microphone' : ' microphones'), ...navigators].join(' · ');
 }
 
-function renderPlan(primary) {
-  const container = byId('deployment-plan');
-  container.replaceChildren();
-  if (!equipment || !primary || !verifiedRelease) {
-    container.append(element('p', 'Verify equipment and select a verified release to preview the macro and RoomOS changes.'));
-    return;
-  }
-
-  const plans = roomPlan({
-    target: verifiedTarget ?? { host: 'Simulated Primary Codec' },
+function reviewedPlan(primary) {
+  if (!equipment || !primary || !verifiedRelease) return null;
+  return {
+    target: previewCodec ? { host: 'primary.example.test', serial: 'SIM-PRIMARY' } : verifiedTarget,
     room: room(),
     settings: equipment.settings,
     primary,
     nodeChecks: equipment.nodes,
     release: verifiedRelease,
-  });
+  };
+}
+
+function renderPlan(primary) {
+  const container = byId('deployment-plan');
+  container.replaceChildren();
+  const reviewed = reviewedPlan(primary);
+  if (!reviewed) {
+    container.append(element('p', 'Verify equipment and select a verified release to preview the macro and RoomOS changes.'));
+    return;
+  }
+
+  const plans = roomPlan(reviewed);
   for (const plan of plans) {
     const device = element('details', undefined, 'plan-device');
     device.open = true;
@@ -366,7 +391,12 @@ function renderDeploymentReview() {
   byId('review-prerequisites').hidden = !incomplete && !blocked && !switchFailure && !nodeBlockers.length;
   let message = 'Connect to the Primary Codec in Configuration.';
   let state = '';
-  if (incomplete || issues.length) {
+  let canDeploy = false;
+  if (deploymentAttempt) {
+    message = 'Deployment is in progress.';
+  } else if (equipment && deployedReview === equipment) {
+    message = 'Return to Configuration and verify the equipment again before another attempt.';
+  } else if (incomplete || issues.length) {
     state = 'failed';
     message = incomplete || 'Resolve the failed Primary Codec checks before deployment.';
   } else if (!observed) {
@@ -381,20 +411,101 @@ function renderDeploymentReview() {
     message = 'Discover and select the specific presenter microphone before deploying.';
   } else if (!verifiedRelease) {
     message = 'Choose a verified Blueprint release in Configuration before deploying.';
-  } else if (codec?.activeCalls === null) {
+  } else if (observed.activeCalls === null) {
     message = 'Active-call state is unavailable. Reconnect to refresh the check.';
-  } else if (codec?.activeCalls > 0) {
+  } else if (observed.activeCalls > 0) {
     state = 'failed';
     message = 'Wait for active calls to end before deployment.';
+  } else if (pagesPreview) {
+    message = 'Review complete. This Pages preview supports read-only equipment checks.';
   } else if (catalog?.fixture) {
-    message = 'Sample release verified for preview.';
-  } else if (codec) {
+    canDeploy = Boolean(previewCodec && previewDeployment);
+    message = canDeploy ? 'Sample release verified. Ready to simulate deployment.' : 'Sample release verified for preview.';
+  } else if (codec && primaryCredentials) {
+    canDeploy = true;
     state = 'verified';
-    message = 'Primary Codec connected and release assets verified.';
+    message = 'Reviewed devices and release ready for deployment checks.';
+  }
+  deployButton.textContent = previewCodec ? 'Simulate deployment' : 'Deploy';
+  deployButton.disabled = !canDeploy;
+  for (const button of [byId('review-primary'), pages[3].querySelector('[data-back]'), ...steps]) {
+    if (deploymentAttempt) button.disabled = true;
+    else if (!button.hasAttribute('data-step')) button.disabled = false;
   }
   setStatus(byId('deployment-status'), state, message);
   renderPlan(observed);
 }
+
+deployButton.addEventListener('click', () => {
+  deployDialog.returnValue = '';
+  byId('deploy-confirmation-message').textContent = previewCodec
+    ? 'Run through the installation using simulated codec responses.'
+    : 'The installer will replace the listed Blueprint macros, apply the reviewed settings and restart the macro runtime on each codec. Keep this page open until verification finishes.';
+  deployDialog.showModal();
+});
+
+deployDialog.addEventListener('close', async () => {
+  if (deployDialog.returnValue !== 'deploy' || deployButton.disabled) return;
+  const reviewed = reviewedPlan(codec ?? previewCodec);
+  if (!reviewed) return;
+  const simulated = Boolean(previewCodec);
+  const primarySignIn = primaryCredentials;
+  const credentials = configuration.credentials();
+  const controller = new AbortController();
+  const progress = byId('deployment-events');
+  const outcome = byId('deployment-outcome');
+  const stages = new Map();
+  const switchCertified = confirmations.has('switch-provisioning');
+  deploymentAttempt = controller;
+  deployedReview = equipment;
+  progress.replaceChildren();
+  byId('deployment-progress').hidden = false;
+  setStatus(outcome, '', 'Rechecking release assets before deployment…');
+  renderDeploymentReview();
+
+  function record({ label, stage, detail, state }) {
+    const key = label + '\u0000' + stage;
+    if (!stages.has(key)) {
+      const row = element('li');
+      stages.set(key, row);
+      progress.append(row);
+    }
+    setStatus(stages.get(key), state, label + ' · ' + stage + ' · ' + detail);
+  }
+
+  async function runDeployment() {
+    const entry = catalog.releases.find(({ tag }) => tag === reviewed.release.tag);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+    const release = await verifyRelease(catalogUrl, entry, { signal });
+    const open = simulated ? previewDeployment(reviewed) : (device, index) => openCodecSession(connect, {
+      ...(index ? credentials.nodes : primarySignIn), host: device.host,
+    }, { signal: controller.signal, enableDeployment: true });
+    return deployRoom({ reviewed, release, credentials, open, switchCertified, signal: controller.signal,
+      onProgress: record, ...(simulated ? { wait: async () => {} } : {}) });
+  }
+
+  try {
+    let result;
+    if (simulated || !navigator.locks) result = await runDeployment();
+    else {
+      result = await navigator.locks.request('blueprint-installation', { ifAvailable: true }, (lock) =>
+        lock ? runDeployment() : null);
+    }
+    if (!result) setStatus(outcome, 'failed', 'A deployment is already running in this browser. Return to Configuration and verify again after it finishes.');
+    else if (result.state === 'verified') setStatus(outcome, 'verified', simulated
+      ? 'Simulation complete. Split verified on all simulated codecs.'
+      : 'Split verified on every codec. Complete the post-install checks before handing over the room.');
+    else setStatus(outcome, 'failed', (result.writeAttempted
+      ? 'Deployment stopped after a write was attempted. Inspect the stages below and the codec Web UIs.'
+      : 'Deployment stopped during preflight. No writes were attempted.') + ' Return to Configuration and verify the equipment again before retrying.');
+  } catch {
+    setStatus(outcome, 'failed', 'The release could not be reverified. Return to Configuration, verify the selected release and reconnect before trying again.');
+  } finally {
+    deploymentAttempt = undefined;
+    renderSteps();
+    if (currentPage === 'deployment') renderDeploymentReview();
+  }
+});
 
 for (const button of steps) {
   button.addEventListener('click', () => showPage(button.dataset.step));
@@ -460,6 +571,22 @@ function discardEquipmentChecks() {
 async function verifyEquipmentAndReview() {
   const settings = configuration.values();
   settings.nodes = settings.nodes.map((node) => ({ ...node, host: normalizeHost(node.host) }));
+  if (!previewCodec) {
+    const targets = JSON.stringify(settings.nodes.map(({ host, serial }) => [host, normalizeSerial(serial)]));
+    if (certifiedNodes && certifiedNodes !== targets) {
+      for (const id of ['wiring', 'registration', 'baseline', 'node-accounts']) confirmations.delete(id);
+      removeBlockedConfirmations(prerequisites(room()), confirmations, switchModel.value);
+      resetNotice = 'Confirm again for the updated Node Codecs';
+      certifiedNodes = undefined;
+      invalidateConfiguration();
+      renderChecklist();
+      showPage('prerequisites');
+      setStatus(prerequisiteFeedback, 'failed', incompletePrerequisites());
+      prerequisiteFeedback.focus();
+      return;
+    }
+    certifiedNodes = targets;
+  }
   const controller = new AbortController();
   equipmentAttempt = controller;
   equipment = undefined;
@@ -599,9 +726,11 @@ function clearConnection(state, message, { keepUsername = false } = {}) {
   attempt = undefined;
   session?.close();
   session = undefined;
+  primaryCredentials = undefined;
   codec = null;
   previewCodec = null;
   previewEquipment = undefined;
+  previewDeployment = undefined;
   configuration.clearCredentials();
   discardEquipmentChecks();
   passwordInput.value = '';
@@ -620,6 +749,7 @@ function invalidateConfiguration() {
 function resetConfirmations() {
   resetNotice = confirmations.size ? 'Confirm again for the updated room' : '';
   confirmations.clear();
+  certifiedNodes = undefined;
   invalidateConfiguration();
 }
 
@@ -682,11 +812,12 @@ codecForm.addEventListener('submit', async (event) => {
   }
   const expectedSerial = normalizeSerial(serialInput.value);
   const username = usernameInput.value.trim();
+  const password = passwordInput.value;
   if (!expectedSerial) {
     setStatus(codecStatus, 'failed', 'Enter the expected Primary Codec serial number in Configuration.');
     return;
   }
-  if (!username || !passwordInput.value) {
+  if (!username || !password) {
     setStatus(codecStatus, 'failed', 'Enter the administrator username and password.');
     return;
   }
@@ -695,13 +826,14 @@ codecForm.addEventListener('submit', async (event) => {
   attempt = controller;
   previewCodec = null;
   previewEquipment = undefined;
+  previewDeployment = undefined;
   discardEquipmentChecks();
   renderConnectionControls();
   renderCodec();
   setStatus(codecStatus, '', 'Connecting to the Primary Codec…');
 
   try {
-    const connection = openCodecSession(connect, { host, username, password: passwordInput.value }, {
+    const connection = openCodecSession(connect, { host, username, password }, {
       signal: controller.signal,
       onDisconnect: (message) => clearConnection('failed', message),
     });
@@ -725,6 +857,7 @@ codecForm.addEventListener('submit', async (event) => {
     const observations = await session.readChecks(topology.value === 'three-way');
     if (attempt !== controller) return;
     codec = observations;
+    primaryCredentials = { username, password };
     attempt = undefined;
     setStatus(codecStatus, 'verified', 'Primary Codec connected. Read-only checks complete.');
     renderConnectionControls();
@@ -800,6 +933,7 @@ async function initializeReleases() {
 }
 
 window.addEventListener('pagehide', () => {
+  deploymentAttempt?.abort();
   clearConnection('', '');
   releaseCheck?.abort();
 });
@@ -815,14 +949,15 @@ if (import.meta.env.MODE === 'fixtures' && ['localhost', '127.0.0.1', '[::1]'].i
   const localTools = import.meta.glob('../.local/dev-tools.js');
   void localTools['../.local/dev-tools.js']?.().then(({ mountDevTools }) => mountDevTools({
     showPage,
-    showCodecPreview(preview, inspectEquipment) {
-      if (attempt || session) return false;
+    showCodecPreview(preview, inspectEquipment, simulateDeployment) {
+      if (attempt || session || deploymentAttempt) return false;
       if (!preview && codecStatus.dataset.state !== 'simulation') return true;
       const message = preview ? 'Simulated Primary Codec · No device connection' : '';
       discardEquipmentChecks();
       setStatus(codecStatus, preview ? 'simulation' : '', message);
       previewCodec = preview;
       previewEquipment = inspectEquipment;
+      previewDeployment = simulateDeployment;
       renderCodec();
       return true;
     },
