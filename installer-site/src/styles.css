@@ -44,12 +44,6 @@ h1, h2, p, dl, ul { margin: 0; }
   align-items: start;
 }
 
-.installer-shell:has(.home-page:not([hidden])) {
-  height: 100dvh;
-  min-height: 0;
-  grid-template-rows: minmax(0, 1fr);
-}
-
 .frame {
   display: flex;
   min-height: 100dvh;
@@ -61,11 +55,6 @@ h1, h2, p, dl, ul { margin: 0; }
 }
 
 .installer-page { flex: 1 0 auto; }
-
-.frame:has(.home-page:not([hidden])) {
-  min-height: 0;
-  align-self: stretch;
-}
 
 .installation-rail {
   position: sticky;
@@ -196,22 +185,32 @@ h1 {
   flex-direction: column;
 }
 
-.home-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: 0 8px 18px 0;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
-}
-
-.home-scroll:focus-visible { outline-offset: -3px; }
+.home-page > .page-heading, .home-panel { flex: 0 0 auto; }
 .home-panel { max-width: 660px; }
 .home-list { padding-left: 20px; margin-top: 12px; line-height: 1.65; }
 .home-wizard { margin-block: 12px 20px; color: var(--muted); line-height: 1.5; }
 
-.readme-panel { margin-top: 20px; }
-.readme-content { line-height: 1.55; }
+.readme-panel {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  flex: 1 1 auto;
+  margin-block: 20px 16px;
+}
+
+.readme-panel > .panel-heading { flex: 0 0 auto; }
+
+.readme-content {
+  min-height: 0;
+  max-height: 45dvh;
+  overflow-y: auto;
+  padding-inline-end: 8px;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  line-height: 1.55;
+}
+
+.readme-content:focus-visible { outline-offset: -3px; }
 .readme-section { border-top: 1px solid var(--border); }
 .readme-section summary { width: auto; padding-block: 12px; }
 .readme-section[open] summary { color: var(--accent-active); }
@@ -464,9 +463,33 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 
 .site-footer a { color: var(--accent-active); }
 
-.frame:has(.home-page:not([hidden])) .site-footer {
+.page-bottom {
+  display: flow-root;
   flex: 0 0 auto;
-  margin-top: 0;
+}
+
+.page-bottom:has(.home-actions:not([hidden])) {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--base-bg-default);
+}
+
+.page-bottom:has(.home-actions:not([hidden])) .site-footer { margin-top: 0; }
+
+@media (min-width: 1180px) and (min-height: 820px) {
+  .installer-shell:has(.home-page:not([hidden])) {
+    height: 100dvh;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .frame:has(.home-page:not([hidden])) {
+    min-height: 0;
+    align-self: stretch;
+  }
+
+  .readme-content { max-height: none; }
 }
 
 @media (max-width: 1050px) {
@@ -483,7 +506,6 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 
 @media (max-width: 760px) {
   .installer-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .installer-shell:has(.home-page:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
   .frame { min-height: 0; align-self: stretch; }
   .installation-rail { position: static; height: auto; padding: 14px 12px 11px; }
   .installation-steps { margin-top: 11px; }

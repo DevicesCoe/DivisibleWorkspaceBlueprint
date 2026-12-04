@@ -61,6 +61,7 @@ function showPage(name) {
   for (const [position, page] of pages.entries()) {
     page.hidden = position !== index;
   }
+  byId('home-actions').hidden = name !== 'home';
   renderSteps();
   if (name === 'configuration') renderConfigurationRoom();
   if (name === 'deployment') renderDeploymentReview();
@@ -287,7 +288,7 @@ function renderDeploymentReview() {
 for (const button of steps) {
   button.addEventListener('click', () => showPage(button.dataset.step));
 }
-pages[0].querySelector('[data-next]').addEventListener('click', () => {
+byId('start-installation').addEventListener('click', () => {
   completedPages.add('home');
   showPage('prerequisites');
 });

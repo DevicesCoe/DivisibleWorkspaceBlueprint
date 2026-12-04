@@ -34,35 +34,30 @@
 
     <main id="main" class="frame" tabindex="-1">
       <section class="installer-page home-page" data-page="home" aria-labelledby="home-heading">
-        <div class="home-scroll" role="region" aria-label="Introduction and repository README" tabindex="0">
-          <div class="page-heading">
-            <h1 id="home-heading" tabindex="-1">Divisible Workspace Blueprint Installer</h1>
-            <p>Prepare a Two Way or Three Way room with the Divisible Workspace Blueprint. Certify the prerequisites, verify the Primary Codec, and configure the room before reviewing deployment.</p>
-          </div>
+        <div class="page-heading">
+          <h1 id="home-heading" tabindex="-1">Divisible Workspace Blueprint Installer</h1>
+          <p>Prepare a Two Way or Three Way room with the Divisible Workspace Blueprint. Certify the prerequisites, verify the Primary Codec, and configure the room before reviewing deployment.</p>
+        </div>
 
-          <div class="panel home-panel">
-            <h2>Before you start</h2>
-            <ul class="home-list">
-              <li>Have the room wiring and switch details on hand.</li>
-              <li>Gather the codec addresses, the Primary Codec serial number, and an administrator account.</li>
-              <li>Use a computer that can reach the codecs on their management network.</li>
-            </ul>
-            <p class="home-wizard">You can also install the Blueprint through the on-device Setup Wizard.</p>
-            <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint#installation-top"
-              target="_blank" rel="noopener noreferrer">Blueprint installation guides</a>
+        <div class="panel home-panel">
+          <h2>Before you start</h2>
+          <ul class="home-list">
+            <li>Have the room wiring and switch details on hand.</li>
+            <li>Gather the codec addresses, the Primary Codec serial number, and an administrator account.</li>
+            <li>Use a computer that can reach the codecs on their management network.</li>
+          </ul>
+          <p class="home-wizard">You can also install the Blueprint through the on-device Setup Wizard.</p>
+          <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint#installation-top"
+            target="_blank" rel="noopener noreferrer">Blueprint installation guides</a>
+        </div>
+        <section class="panel readme-panel">
+          <div class="panel-heading">
+            <h2 id="readme-title">Blueprint README</h2>
+            <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/blob/main/README.md"
+              target="_blank" rel="noopener noreferrer">View source on GitHub</a>
           </div>
-          <section class="panel readme-panel" aria-labelledby="readme-title">
-            <div class="panel-heading">
-              <h2 id="readme-title">Blueprint README</h2>
-              <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/blob/main/README.md"
-                target="_blank" rel="noopener noreferrer">View source on GitHub</a>
-            </div>
-            <div id="readme-content" class="readme-content">Loading the Blueprint README…</div>
-          </section>
-        </div>
-        <div class="page-actions home-actions">
-          <button type="button" class="primary" data-next>Start installation</button>
-        </div>
+          <div id="readme-content" class="readme-content" role="region" aria-labelledby="readme-title" tabindex="0">Loading the Blueprint README…</div>
+        </section>
       </section>
 
       <section class="installer-page" data-page="prerequisites" aria-labelledby="prerequisite-heading" hidden>
@@ -277,14 +272,19 @@
         </div>
       </section>
 
-      <footer class="site-footer">
-        <span>© <span id="footer-year">2026</span> Cisco Systems Inc || Created by the COE Team · Installer version <span id="footer-version"></span></span>
-        <span>
-          <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/blob/main/LICENSE.txt"
-            target="_blank" rel="noopener noreferrer">MIT NON-AI License</a>
-          · Codec sign-in credentials stay in this browser session and are cleared when you disconnect.
-        </span>
-      </footer>
+      <div class="page-bottom">
+        <div id="home-actions" class="page-actions home-actions">
+          <button id="start-installation" type="button" class="primary">Start installation</button>
+        </div>
+        <footer class="site-footer">
+          <span>© <span id="footer-year">2026</span> Cisco Systems Inc || Created by the COE Team · Installer version <span id="footer-version"></span></span>
+          <span>
+            <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/blob/main/LICENSE.txt"
+              target="_blank" rel="noopener noreferrer">MIT NON-AI License</a>
+            · Codec sign-in credentials stay in this browser session and are cleared when you disconnect.
+          </span>
+        </footer>
+      </div>
     </main>
     <script type="module" src="/src/main.js"></script>
   </body>
