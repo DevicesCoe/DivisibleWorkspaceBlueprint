@@ -1,14 +1,18 @@
 import { connect } from 'jsxapi';
+import { version as installerVersion } from '../package.json';
 import './vendor/magnetic/token-theme-light-variables.css';
 import './styles.css';
 import { mountConfiguration } from './configuration.js';
 import { normalizeHost, normalizeSerial, openCodecSession } from './device.js';
 import {
-  baselineEvidence, installationGuide, prerequisiteProgress, prerequisites, supportedSwitches,
+  baselineEvidence, installationGuide, prerequisiteDependency, prerequisiteProgress, prerequisites,
+  removeBlockedConfirmations, supportedSwitches,
 } from './prerequisites.js';
 import { fetchCatalog, verifyRelease } from './releases.js';
 
 const byId = (id) => document.getElementById(id);
+byId('footer-year').textContent = String(new Date().getFullYear());
+byId('footer-version').textContent = installerVersion;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -111,6 +115,8 @@ function incompletePrerequisites() {
 function renderProgress() {
   const { confirmed, total, blocked } = currentProgress();
   const summary = confirmed + ' of ' + total + ' confirmed';
+  byId('prerequisite-warning').hidden = confirmed === total && Boolean(switchModel.value) && !blocked;
+  byId('warning-progress').textContent = blocked ? 'Resolve the failed Primary Codec check.' : summary;
   byId('progress').textContent = [summary, blocked ? 'Resolve the failed check' : resetNotice].filter(Boolean).join(' · ');
   if (!prerequisiteFeedback.hidden) setStatus(prerequisiteFeedback, 'failed', incompletePrerequisites());
   if (currentPage === 'deployment') renderDeploymentReview();
@@ -123,21 +129,37 @@ function renderEvidence(preview = null) {
   renderProgress();
 }
 
+function updatePrerequisiteChecks(items) {
+  for (const item of items) {
+    const checkbox = byId('confirm-' + item.id);
+    const reason = prerequisiteDependency(item, items, confirmations, switchModel.value);
+    const dependency = byId('dependency-' + item.id);
+    checkbox.checked = confirmations.has(item.id);
+    checkbox.disabled = Boolean(reason);
+    dependency.textContent = reason;
+    dependency.hidden = !reason;
+  }
+}
+
 function renderChecklist() {
   byId('installation-guide').replaceChildren(externalLink(installationGuide(registration.value)));
-  const items = prerequisites(room()).map((item) => {
+  const items = prerequisites(room());
+  const rows = items.map((item) => {
     const checkbox = element('input');
     checkbox.type = 'checkbox';
-    checkbox.checked = confirmations.has(item.id);
+    checkbox.id = 'confirm-' + item.id;
     checkbox.setAttribute('aria-labelledby', 'prerequisite-' + item.id);
-    checkbox.setAttribute('aria-describedby', 'detail-' + item.id + (item.evidence ? ' baseline-evidence' : ''));
+    checkbox.setAttribute('aria-describedby', 'detail-' + item.id + ' dependency-' + item.id +
+      (item.evidence ? ' baseline-evidence' : ''));
     checkbox.addEventListener('change', () => {
       resetNotice = '';
       if (checkbox.checked) confirmations.add(item.id);
       else {
         confirmations.delete(item.id);
+        removeBlockedConfirmations(items, confirmations, switchModel.value);
         invalidateConfiguration();
       }
+      updatePrerequisiteChecks(items);
       renderProgress();
     });
 
@@ -145,8 +167,10 @@ function renderChecklist() {
     title.id = 'prerequisite-' + item.id;
     const detail = element('span', item.detail, 'detail');
     detail.id = 'detail-' + item.id;
+    const dependency = element('span', '', 'check-dependency');
+    dependency.id = 'dependency-' + item.id;
     const contents = element('span');
-    contents.append(title, detail);
+    contents.append(title, detail, dependency);
     const row = element('label', undefined, 'check-row');
     row.append(checkbox, contents);
     const listItem = element('li');
@@ -164,7 +188,8 @@ function renderChecklist() {
     }
     return listItem;
   });
-  checklist.replaceChildren(...items);
+  checklist.replaceChildren(...rows);
+  updatePrerequisiteChecks(items);
   renderEvidence();
 }
 
@@ -189,6 +214,12 @@ function renderDeploymentReview() {
   const { nodes, automation, microphone, ducking } = configuration.values();
   const { confirmed, total, blocked } = currentProgress();
   const review = byId('deployment-review');
+  const targetReview = byId('primary-connection-target');
+  targetReview.replaceChildren();
+  appendReviewRows(targetReview, [
+    ['Hostname or IP address', hostInput.value.trim() || 'Not entered'],
+    ['Expected serial', serialInput.value.trim() || 'Not entered'],
+  ]);
   review.replaceChildren();
   appendReviewRows(review, [
     ['Room', topology.selectedOptions[0].textContent + ' · ' + registration.selectedOptions[0].textContent],
@@ -272,6 +303,7 @@ const usernameInput = byId('codec-user');
 const passwordInput = byId('codec-password');
 const connectButton = byId('connect');
 const disconnectButton = byId('disconnect');
+const editPrimary = byId('edit-primary');
 const codecStatus = byId('codec-status');
 let target = { host: '', serial: '' };
 let attempt;
@@ -281,6 +313,7 @@ function renderConnectionControls() {
   const locked = Boolean(attempt || session);
   for (const input of [hostInput, serialInput, usernameInput, passwordInput]) input.disabled = locked;
   connectButton.disabled = locked;
+  editPrimary.disabled = locked;
   connectButton.hidden = Boolean(session) && !attempt;
   disconnectButton.hidden = !locked;
   disconnectButton.textContent = attempt ? 'Cancel' : 'Disconnect';
@@ -380,14 +413,17 @@ for (const input of [topology, registration, switchModel, schedulers]) {
 }
 hostInput.addEventListener('change', syncTarget);
 serialInput.addEventListener('change', syncTarget);
+editPrimary.addEventListener('click', () => {
+  showPage('configuration');
+  hostInput.focus();
+});
 
 byId('certificate').addEventListener('click', () => {
   try {
     const host = normalizeHost(hostInput.value);
     window.open('https://' + host, '_blank', 'noopener,noreferrer');
   } catch (error) {
-    setStatus(codecStatus, 'failed', error.message);
-    hostInput.focus();
+    setStatus(codecStatus, 'failed', error.message + ' Edit codec details in Configuration.');
   }
 });
 
@@ -404,14 +440,17 @@ codecForm.addEventListener('submit', async (event) => {
   try {
     host = normalizeHost(hostInput.value);
   } catch (error) {
-    setStatus(codecStatus, 'failed', error.message);
-    hostInput.focus();
+    setStatus(codecStatus, 'failed', error.message + ' Edit codec details in Configuration.');
     return;
   }
   const expectedSerial = normalizeSerial(serialInput.value);
   const username = usernameInput.value.trim();
-  if (!expectedSerial || !username || !passwordInput.value) {
-    setStatus(codecStatus, 'failed', 'Enter the expected serial number and administrator credentials.');
+  if (!expectedSerial) {
+    setStatus(codecStatus, 'failed', 'Enter the expected Primary Codec serial number in Configuration.');
+    return;
+  }
+  if (!username || !passwordInput.value) {
+    setStatus(codecStatus, 'failed', 'Enter the administrator username and password.');
     return;
   }
 

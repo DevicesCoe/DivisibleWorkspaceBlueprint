@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  baselineEvidence, installationGuide, prerequisiteProgress, prerequisites, supportedSwitches,
+  baselineEvidence, installationGuide, prerequisiteDependency, prerequisiteProgress, prerequisites,
+  removeBlockedConfirmations, supportedSwitches,
 } from '../src/prerequisites.js';
 
 test('Cloud and Premise checklists preserve the registration, account and configuration order', () => {
@@ -44,4 +45,21 @@ test('resource links follow the registration path, topology and supported switch
   });
   assert.match(threeWay.find(({ id }) => id === 'wiring').links[0].href, /#three-way-wiring-diagrams$/);
   assert.match(threeWay.find(({ id }) => id === 'switch-usb').links[0].href, /\/3Way\/C9200CX-12P\/ciscortr\.cfg$/);
+});
+
+test('switch-dependent confirmations stay locked until their required steps are complete', () => {
+  const items = prerequisites({ registration: 'cloud', topology: 'two-way', schedulerPanels: true });
+  const item = (id) => items.find((candidate) => candidate.id === id);
+  const confirmed = new Set();
+  assert.match(prerequisiteDependency(item('switch-usb'), items, confirmed, ''), /Select the Catalyst switch/);
+  assert.equal(prerequisiteDependency(item('wiring'), items, confirmed, ''), '');
+  assert.equal(prerequisiteDependency(item('switch-usb'), items, confirmed, 'C9200CX-8P'), '');
+  assert.match(prerequisiteDependency(item('switch-provisioning'), items, confirmed, 'C9200CX-8P'), /Prepare the switch USB drive/);
+  confirmed.add('switch-usb');
+  assert.equal(prerequisiteDependency(item('switch-provisioning'), items, confirmed, 'C9200CX-8P'), '');
+
+  const previous = new Set(items.map(({ id }) => id));
+  previous.delete('switch-usb');
+  removeBlockedConfirmations(items, previous, 'C9200CX-8P');
+  assert.deepEqual([...previous], ['wiring', 'cloud-template']);
 });

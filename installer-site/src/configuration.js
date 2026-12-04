@@ -1,8 +1,8 @@
-import { normalizeHost } from './device.js';
+import { normalizeHost, normalizeSerial } from './device.js';
 
 function nodeFields(number) {
   const fieldset = document.createElement('fieldset');
-  fieldset.className = 'node-settings';
+  fieldset.className = 'codec-settings';
   fieldset.innerHTML = `
     <legend>Node ${number}</legend>
     <div class="configuration-fields">
@@ -48,6 +48,8 @@ export function mountConfiguration(form) {
   form.querySelector('#node-settings').append(...nodes);
   const microphone = form.querySelector('#presenter-mic');
   const ducking = form.querySelector('#audio-ducking');
+  const primaryHost = form.querySelector('#codec-host');
+  const primarySerial = form.querySelector('#codec-serial');
 
   function syncAudio() {
     ducking.disabled = microphone.value === 'ip';
@@ -78,6 +80,17 @@ export function mountConfiguration(form) {
 
   function validate() {
     const hosts = new Set();
+    primaryHost.setCustomValidity('');
+    if (primaryHost.value) {
+      try {
+        hosts.add(normalizeHost(primaryHost.value));
+      } catch (error) {
+        primaryHost.setCustomValidity(error.message);
+      }
+    }
+    primarySerial.setCustomValidity(primarySerial.value && !normalizeSerial(primarySerial.value)
+      ? 'Enter the expected Primary Codec serial number.'
+      : '');
     for (const node of nodes.filter((node) => !node.disabled)) {
       const hostField = node.querySelector('[name="host"]');
       const alias = node.querySelector('[name="alias"]');
@@ -88,7 +101,7 @@ export function mountConfiguration(form) {
       if (hostField.value) {
         try {
           const host = normalizeHost(hostField.value);
-          if (hosts.has(host)) hostField.setCustomValidity('Each Node must have a different address.');
+          if (hosts.has(host)) hostField.setCustomValidity('Each codec must have a different address.');
           hosts.add(host);
         } catch {
           hostField.setCustomValidity('Enter a valid hostname or IP address for this Node.');

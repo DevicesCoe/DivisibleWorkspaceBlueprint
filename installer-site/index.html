@@ -47,11 +47,11 @@
             <li>Use a computer that can reach the codecs on their management network.</li>
           </ul>
           <p class="home-wizard">You can also install the Blueprint through the on-device Setup Wizard.</p>
-          <div class="actions">
-            <button type="button" class="primary" data-next>Start installation</button>
-            <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint#installation-top"
-              target="_blank" rel="noopener noreferrer">Blueprint installation guides</a>
-          </div>
+          <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint#installation-top"
+            target="_blank" rel="noopener noreferrer">Blueprint installation guides</a>
+        </div>
+        <div class="page-actions home-actions">
+          <button type="button" class="primary" data-next>Start installation</button>
         </div>
       </section>
 
@@ -61,52 +61,55 @@
           <p>Review every item and check it only after completing it. All applicable prerequisites must be confirmed before you continue.</p>
         </div>
 
-        <div class="panel checklist-panel">
-          <div class="prerequisite-notice">
+        <div class="prerequisite-layout">
+          <aside id="prerequisite-warning" class="prerequisite-notice" aria-label="Before you install">
             <strong>Complete these checks before installing</strong>
             <p>Missing wiring, switch configuration, or codec settings can stop installation or leave the rooms unable to operate together.</p>
-          </div>
-          <fieldset class="room-details">
-            <legend>Room details</legend>
-            <label>
-              <span>Room topology</span>
-              <select id="topology">
-                <option value="two-way">Two Way</option>
-                <option value="three-way">Three Way</option>
-              </select>
-            </label>
-            <label>
-              <span>Registration</span>
-              <select id="registration">
-                <option value="cloud">Cloud or Hybrid</option>
-                <option value="premise">On-premise</option>
-              </select>
-            </label>
-            <label>
-              <span>Catalyst switch</span>
-              <select id="switch-model">
-                <option value="">Select the switch model</option>
-              </select>
-            </label>
-            <label class="scheduler-toggle">
-              <input id="scheduler-panels" type="checkbox">
-              <span>This room has Scheduler Panels</span>
-            </label>
-          </fieldset>
+            <p id="warning-progress"></p>
+          </aside>
+          <div class="panel checklist-panel">
+            <fieldset class="room-details">
+              <legend>Room details</legend>
+              <label>
+                <span>Room topology</span>
+                <select id="topology">
+                  <option value="two-way">Two Way</option>
+                  <option value="three-way">Three Way</option>
+                </select>
+              </label>
+              <label>
+                <span>Registration</span>
+                <select id="registration">
+                  <option value="cloud">Cloud or Hybrid</option>
+                  <option value="premise">On-premise</option>
+                </select>
+              </label>
+              <label>
+                <span>Catalyst switch</span>
+                <select id="switch-model">
+                  <option value="">Select the switch model</option>
+                </select>
+              </label>
+              <label class="scheduler-toggle">
+                <input id="scheduler-panels" type="checkbox">
+                <span>This room has Scheduler Panels</span>
+              </label>
+            </fieldset>
 
-          <div class="panel-heading checklist-heading">
-            <div>
-              <h2>Confirm each item</h2>
-              <p>Reference links open in a new tab.</p>
-              <p id="installation-guide"></p>
+            <div class="panel-heading checklist-heading">
+              <div>
+                <h2>Confirm each item</h2>
+                <p>Reference links open in a new tab.</p>
+                <p id="installation-guide"></p>
+              </div>
+              <span id="progress" class="progress-label" role="status" aria-live="polite"></span>
             </div>
-            <span id="progress" class="progress-label" role="status" aria-live="polite"></span>
-          </div>
-          <ul class="checklist" id="checklist"></ul>
-          <p id="prerequisite-feedback" class="status" role="alert" tabindex="-1" hidden></p>
-          <div class="page-actions">
-            <button type="button" data-back>Back</button>
-            <button type="button" class="primary" data-next>Continue to configuration</button>
+            <ul class="checklist" id="checklist"></ul>
+            <p id="prerequisite-feedback" class="status" role="alert" tabindex="-1" hidden></p>
+            <div class="page-actions">
+              <button type="button" data-back>Back</button>
+              <button type="button" class="primary" data-next>Continue to configuration</button>
+            </div>
           </div>
         </div>
       </section>
@@ -146,6 +149,19 @@
                 <span>Enable automatic microphone ducking for USB or analog audio</span>
               </label>
             </div>
+            <fieldset class="codec-settings">
+              <legend>Primary Codec</legend>
+              <div class="configuration-fields">
+                <label>
+                  <span>Hostname or IP address</span>
+                  <input id="codec-host" type="text" placeholder="codec.example.com" spellcheck="false" autocapitalize="none" required>
+                </label>
+                <label>
+                  <span>Expected serial number</span>
+                  <input id="codec-serial" type="text" placeholder="Serial from the device or inventory" spellcheck="false" autocapitalize="characters" required>
+                </label>
+              </div>
+            </fieldset>
             <div id="node-settings"></div>
           </form>
 
@@ -182,18 +198,11 @@
             <div class="panel-heading">
               <div>
                 <h2 id="codec-heading">Primary Codec</h2>
-                <p>Connect to verify the codec and read its settings.</p>
+                <p>Sign in to verify the configured codec and read its settings.</p>
               </div>
             </div>
+            <dl id="primary-connection-target" class="review-list"></dl>
             <form id="codec-form" autocomplete="off">
-              <label>
-                <span>Hostname or IP address</span>
-                <input id="codec-host" type="text" placeholder="codec.example.com" spellcheck="false" autocapitalize="none" required>
-              </label>
-              <label>
-                <span>Expected serial number</span>
-                <input id="codec-serial" type="text" placeholder="Serial from the device or inventory" spellcheck="false" autocapitalize="characters" required>
-              </label>
               <div class="credential-fields">
                 <label>
                   <span>Administrator username</span>
@@ -207,6 +216,7 @@
               <div class="actions">
                 <button id="connect" class="primary" type="submit">Connect</button>
                 <button id="disconnect" type="button" hidden>Disconnect</button>
+                <button id="edit-primary" class="link-button" type="button">Edit codec details</button>
                 <button id="certificate" class="link-button" type="button">Open codec Web UI</button>
               </div>
               <p id="codec-status" class="status" role="status" aria-live="polite" hidden></p>
@@ -240,7 +250,14 @@
         </div>
       </section>
 
-      <footer class="site-footer">Cisco Divisible Workspace Blueprint</footer>
+      <footer class="site-footer">
+        <span>© <span id="footer-year">2026</span> Cisco Systems Inc || Created by the COE Team · Installer version <span id="footer-version"></span></span>
+        <span>
+          <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/blob/main/LICENSE.txt"
+            target="_blank" rel="noopener noreferrer">MIT NON-AI License</a>
+          · Codec sign-in credentials stay in this browser session and are cleared when you disconnect.
+        </span>
+      </footer>
     </main>
     <script type="module" src="/src/main.js"></script>
   </body>

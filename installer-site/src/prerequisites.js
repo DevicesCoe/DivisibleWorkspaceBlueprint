@@ -21,11 +21,13 @@ const switchSetup = [
     id: 'switch-usb',
     title: 'Prepare the switch USB drive',
     detail: 'Use a 4 GB FAT32 partition. Copy the matching ciscortr.cfg to the root of the drive.',
+    needsSwitchModel: true,
   },
   {
     id: 'switch-provisioning',
     title: 'Provision the Catalyst switch',
     detail: 'Start the switch with the USB drive inserted and leave the codecs off until provisioning completes. Verify IOS XE 17.15 or newer.',
+    requires: ['switch-usb'],
   },
 ];
 
@@ -33,12 +35,14 @@ const schedulers = {
   id: 'schedulers',
   title: 'Connect the Scheduler Panels',
   detail: 'Use the Catalyst ports specified in the wiring diagram after codec registration.',
+  requires: ['registration'],
 };
 
 const switchSave = {
   id: 'switch-save',
   title: 'Save the switch configuration to startup config',
   detail: 'On the switch, save the running configuration so the room network settings persist after restart.',
+  requires: ['switch-provisioning'],
 };
 
 export function supportedSwitches(topology) {
@@ -77,6 +81,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
       detail: cloud
         ? 'Register the Primary Codec and ' + nodeLabel + ' to their own Control Hub workspaces.'
         : 'Register the Primary Codec and ' + nodeLabel + ' to the deployment’s call-control system.',
+      requires: cloud ? ['wiring', 'switch-provisioning', 'cloud-template'] : ['wiring', 'switch-provisioning'],
       links: cloud ? [controlHub] : [],
     },
     ...(schedulerPanels ? [{ ...schedulers, links: [wiringLink] }] : []),
@@ -89,6 +94,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
       ? 'In Control Hub, use Run xCommand on each Node device to create the local account. '
       : 'In each Node codec’s Web UI, create the local administrator account. ') +
       'Have administrator access for the Primary Codec ready.',
+    requires: cloud ? ['baseline'] : ['registration'],
     links: cloud ? [controlHub] : [],
   };
   const baseline = {
@@ -97,6 +103,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
     detail: (cloud ? 'Apply the Control Hub template to all the codecs. ' : 'Apply the settings in each codec’s Web UI. ') +
       'Set Macros and HTTPClient Mode to On, AllowInsecureHTTPS to True, and CameraConfigMode to Auto as specified by the Blueprint.',
     evidence: 'baseline',
+    requires: cloud ? ['registration'] : ['node-accounts'],
   };
 
   return [
@@ -110,6 +117,20 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
     ...(cloud ? [baseline, accounts] : [accounts, baseline]),
     switchSave,
   ];
+}
+
+export function prerequisiteDependency(item, items, confirmations, switchModel) {
+  if (item.needsSwitchModel && !switchModel) return 'Select the Catalyst switch model first.';
+  const missing = item.requires?.find((id) => !confirmations.has(id));
+  if (!missing) return '';
+  const prerequisite = items.find(({ id }) => id === missing);
+  return 'Confirm “' + prerequisite.title + '” first.';
+}
+
+export function removeBlockedConfirmations(items, confirmations, switchModel) {
+  for (const item of items) {
+    if (prerequisiteDependency(item, items, confirmations, switchModel)) confirmations.delete(item.id);
+  }
 }
 
 const baselineSettings = [
