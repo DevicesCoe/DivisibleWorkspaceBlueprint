@@ -880,9 +880,12 @@ const releaseSelector = byId('release');
 const releaseStatus = byId('release-status');
 const releaseFiles = byId('release-files');
 const catalogUrl = new URL('releases/catalog.json', document.baseURI);
+const exploreOlderReleases = 'explore-older-releases';
+const githubReleasesUrl = 'https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/releases';
 let catalog;
 let releaseCheck;
 let verifiedRelease;
+let selectedReleaseTag = '';
 
 async function verifySelectedRelease() {
   releaseCheck?.abort();
@@ -894,7 +897,7 @@ async function verifySelectedRelease() {
   releaseFiles.hidden = true;
   releaseFiles.replaceChildren();
 
-  const selected = catalog.releases.find((release) => release.tag === releaseSelector.value);
+  const selected = catalog.releases.find((release) => release.tag === selectedReleaseTag);
   if (!selected) {
     setStatus(releaseStatus, 'failed', 'Select a compatible Blueprint release.');
     return;
@@ -928,27 +931,39 @@ async function verifySelectedRelease() {
 async function initializeReleases() {
   try {
     catalog = await fetchCatalog(catalogUrl, { signal: AbortSignal.timeout(15_000) });
+    renderReleaseOptions(catalog.releases);
     if (!catalog.releases.length) {
       setStatus(releaseStatus, '', 'No compatible Blueprint release has been packaged for this build.');
       return;
     }
-    for (const [index, release] of catalog.releases.entries()) {
-      const option = element('option', release.tag + (index === 0 ? ' · Latest' : ''));
-      option.value = release.tag;
-      releaseSelector.append(option);
-    }
-    byId('release-field').hidden = false;
-    releaseSelector.addEventListener('change', () => {
-      verifiedTarget = undefined;
-      resetConfirmations('Confirm again for the selected release');
-      clearConnection('', '', { keepUsername: true });
-      void verifySelectedRelease();
-    });
     await verifySelectedRelease();
   } catch (error) {
+    renderReleaseOptions([]);
     setStatus(releaseStatus, 'failed', 'Release catalog unavailable. ' + error.message);
   }
 }
+
+function renderReleaseOptions(releases) {
+  const options = releases.map(({ tag }, index) => new Option(tag + (index ? '' : ' · Latest'), tag));
+  if (!options.length) options.push(new Option('No compatible releases available', ''));
+  releaseSelector.replaceChildren(...options, new Option('Explore older releases', exploreOlderReleases));
+  selectedReleaseTag = releaseSelector.value;
+  byId('release-field').hidden = false;
+}
+
+releaseSelector.addEventListener('change', () => {
+  if (releaseSelector.value === exploreOlderReleases) {
+    releaseSelector.value = selectedReleaseTag;
+    window.open(githubReleasesUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  if (!releaseSelector.value || releaseSelector.value === selectedReleaseTag) return;
+  selectedReleaseTag = releaseSelector.value;
+  verifiedTarget = undefined;
+  resetConfirmations('Confirm again for the selected release');
+  clearConnection('', '', { keepUsername: true });
+  void verifySelectedRelease();
+});
 
 window.addEventListener('pagehide', () => {
   deploymentAttempt?.abort();

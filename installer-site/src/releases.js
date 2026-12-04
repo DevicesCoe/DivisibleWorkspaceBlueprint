@@ -11,6 +11,19 @@ export function isReleaseTag(tag) {
   return typeof tag === 'string' && /^v?\d+\.\d+\.\d+$/.test(tag);
 }
 
+function newestFirst(a, b) {
+  return Date.parse(b.publishedAt) - Date.parse(a.publishedAt) ||
+    b.tag.localeCompare(a.tag, 'en', { numeric: true });
+}
+
+export function latestInstallableReleases(releases) {
+  return releases.filter(({ tag }) => {
+    if (!isReleaseTag(tag)) return false;
+    const [major, minor] = tag.replace(/^v/, '').split('.').map(Number);
+    return major > 0 || minor >= 10;
+  }).sort(newestFirst).slice(0, 5);
+}
+
 export function isSha256(digest) {
   return typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest);
 }
@@ -49,9 +62,7 @@ export function validateCatalog(catalog) {
 
   return {
     fixture: catalog.fixture,
-    releases: [...catalog.releases].sort((a, b) =>
-      Date.parse(b.publishedAt) - Date.parse(a.publishedAt) ||
-      b.tag.localeCompare(a.tag, 'en', { numeric: true })),
+    releases: catalog.fixture ? [...catalog.releases].sort(newestFirst) : latestInstallableReleases(catalog.releases),
   };
 }
 

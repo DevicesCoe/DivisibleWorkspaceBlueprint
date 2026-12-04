@@ -52,7 +52,7 @@ Each compatible stable release attaches `release-manifest.json` and the four nam
 }
 ```
 
-The build excludes drafts and prereleases. The official `DevicesCoe/DivisibleWorkspaceBlueprint` releases 0.10.3, 0.10.2, and 0.10.1 use their published, commit-pinned macro files with a generated manifest and pre-recorded SHA-256 digests. The 0.9.x series uses the legacy `DWS_AZM_Lib.js` audio module and requires a different installer payload. Other releases need the attached manifest and assets. A supported release with incomplete or altered assets fails packaging.
+The installer offers up to five compatible stable releases from 0.10 onward, newest by publication date. **Explore older releases** opens GitHub in a new tab and keeps the current selection. The official `DevicesCoe/DivisibleWorkspaceBlueprint` releases 0.10.3, 0.10.2, and 0.10.1 use their published, commit-pinned macro files with a generated manifest and pre-recorded SHA-256 digests. The 0.9.x series uses the legacy `DWS_AZM_Lib.js` audio module and requires a different installer payload. Other releases need the attached manifest and assets. A supported release with incomplete or altered assets fails packaging.
 
 ## GitHub Pages preview
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { createCatalog, packageFixtures, packagePublishedReleases } from '../scripts/release-catalog.mjs';
-import { fetchCatalog, manifestName, verifyRelease } from '../src/releases.js';
+import { fetchCatalog, manifestName, validateCatalog, verifyRelease } from '../src/releases.js';
 
 const catalogUrl = new URL('https://example.test/blueprint/releases/catalog.json');
 
@@ -56,41 +56,54 @@ test('passes through a valid prerequisite revision only for verified release ass
   await assert.rejects(verifyRelease(catalogUrl, { ...release.entry, prerequisiteRef: '../main' }, { fetchAsset }), /compatible release/);
 });
 
-test('packages only compatible stable release assets and keeps the GitHub token off download redirects', async () => {
+test('packages only the five newest compatible stable releases from 0.10 onward and keeps GitHub tokens off redirects', async () => {
   const [release] = await packageFixtures();
-  const contents = [...release.assets];
-  const listing = {
-    tag_name: release.tag,
-    draft: false,
-    prerelease: false,
-    published_at: release.entry.publishedAt,
-    assets: contents.map(([name, bytes], index) => ({
-      id: index + 1,
-      name,
-      digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
-    })),
-  };
+  const contents = new Map();
+  const downloads = new Set();
+  const tags = ['0.10.1', 'v0.10.3', '0.10.2', '0.10.4', '0.10.5', '0.11.0', '1.0.0', '0.9.9'];
+  const listings = tags.map((tag, index) => ({
+    tag_name: tag, draft: false, prerelease: false,
+    published_at: '2026-01-0' + (index + 1) + 'T00:00:00Z',
+    assets: [...release.assets].map(([name, fixture]) => {
+      const id = contents.size + 1;
+      const bytes = name === manifestName ? Buffer.from(JSON.stringify({ ...JSON.parse(fixture), tag })) : fixture;
+      contents.set(id, { tag, bytes });
+      return { id, name, digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex') };
+    }),
+  }));
   const fetchAsset = async (url, options) => {
     if (url.hostname === 'assets.example.test') {
       assert.equal(options.headers, undefined);
-      return new Response(contents[Number(url.pathname.slice(1)) - 1][1]);
+      const { tag, bytes } = contents.get(Number(url.pathname.slice(1)));
+      downloads.add(tag);
+      return new Response(bytes);
     }
     assert.equal(url.hostname, 'api.github.com');
     assert.equal(options.headers.Authorization, 'Bearer fixture-token');
     if (url.pathname.endsWith('/releases')) {
       return Response.json([
-        { ...listing, tag_name: 'v0.0.9', prerelease: true },
-        { ...listing, tag_name: 'v0.0.8', draft: true },
-        { ...listing, tag_name: 'v0.0.7', assets: [] },
-        listing,
+        { ...listings[0], tag_name: '2.0.0', prerelease: true },
+        { ...listings[0], tag_name: '2.1.0', draft: true },
+        { ...listings[0], tag_name: '2.2.0', assets: [] },
+        ...listings,
       ]);
     }
     return Response.redirect('https://assets.example.test/' + url.pathname.split('/').at(-1));
   };
   const packaged = await packagePublishedReleases('owner/repo', { token: 'fixture-token', fetchAsset });
-  assert.deepEqual(createCatalog(packaged, false).releases, [release.entry]);
-  listing.assets[1].digest = 'sha256:' + '0'.repeat(64);
+  const expected = ['1.0.0', '0.11.0', '0.10.5', '0.10.4', '0.10.2'];
+  assert.deepEqual(createCatalog(packaged, false).releases.map(({ tag }) => tag), expected);
+  assert.deepEqual([...downloads], expected);
+  listings[6].assets[1].digest = 'sha256:' + '0'.repeat(64);
   await assert.rejects(packagePublishedReleases('owner/repo', { token: 'fixture-token', fetchAsset }), /GitHub integrity check/);
+});
+
+test('an older populated catalog still exposes at most five compatible versions', async () => {
+  const [release] = await packageFixtures();
+  const tags = ['0.10.1', '0.9.9', '0.10.6', '0.10.5', '0.10.4', '0.10.3', '0.10.2'];
+  const releases = tags.map((tag) => ({ ...release.entry, tag }));
+  const catalog = validateCatalog({ version: 1, fixture: false, releases });
+  assert.deepEqual(catalog.releases.map(({ tag }) => tag), ['0.10.6', '0.10.5', '0.10.4', '0.10.3', '0.10.2']);
 });
 
 test('no publisher configured produces an empty production catalog without a request', async () => {

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isReleaseTag, isSha256, manifestName, runtimeFiles, validateCatalog, validateManifest } from '../src/releases.js';
+import { isSha256, latestInstallableReleases, manifestName, runtimeFiles, validateCatalog, validateManifest } from '../src/releases.js';
 
 export const upstreamPublisher = 'DevicesCoe/DivisibleWorkspaceBlueprint';
 // These stable releases predate installer assets. Each uses the four reviewed runtime files from its published tag.
@@ -136,18 +136,25 @@ export async function packagePublishedReleases(repository, {
   const options = { token, fetchAsset, signal };
   const releases = await releasePages(repository, options);
   const stable = releases.filter((release) =>
-    release?.draft === false && release.prerelease === false && isReleaseTag(release.tag_name) &&
+    release?.draft === false && release.prerelease === false &&
     typeof release.published_at === 'string' && Number.isFinite(Date.parse(release.published_at)) &&
-    Array.isArray(release.assets));
+    Array.isArray(release.assets)).map((release) => ({
+    tag: release.tag_name,
+    publishedAt: release.published_at,
+    release,
+    hasManifest: release.assets.some((asset) => asset?.name === manifestName),
+    pinned: repository === upstreamPublisher && Object.hasOwn(pinnedSourceReleases, release.tag_name)
+      ? pinnedSourceReleases[release.tag_name] : undefined,
+  })).filter(({ hasManifest, pinned }) => hasManifest || pinned);
 
   const packaged = [];
-  for (const release of stable) {
-    if (release.assets.some((asset) => asset?.name === manifestName)) {
+  for (const { release, hasManifest, pinned } of latestInstallableReleases(stable)) {
+    if (hasManifest) {
       packaged.push(await packageRelease(
         release.tag_name, release.published_at, (name) => downloadAsset(repository, release, name, options),
       ));
-    } else if (repository === upstreamPublisher && Object.hasOwn(pinnedSourceReleases, release.tag_name)) {
-      packaged.push(await packagePinnedRelease(release, pinnedSourceReleases[release.tag_name], options));
+    } else {
+      packaged.push(await packagePinnedRelease(release, pinned, options));
     }
   }
   if (!packaged.length) throw new Error('No compatible published stable installer releases found in ' + repository + '.');
