@@ -210,6 +210,32 @@
               </label>
             </div>
             <div id="node-settings"></div>
+            <fieldset class="codec-settings">
+              <legend>Runtime credentials</legend>
+              <p class="field-note">Use the same local administrator account on all Node Codecs. The switch account must have access to RESTCONF.</p>
+              <div class="configuration-fields">
+                <label>
+                  <span>Common Node username</span>
+                  <input id="runtime-node-user" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+                </label>
+                <label>
+                  <span>Common Node password</span>
+                  <input id="runtime-node-password" type="password" maxlength="256" autocomplete="off" required>
+                </label>
+                <label>
+                  <span>Switch username</span>
+                  <input id="runtime-switch-user" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+                </label>
+                <label>
+                  <span>Switch password</span>
+                  <input id="runtime-switch-password" type="password" maxlength="256" autocomplete="off" required>
+                </label>
+                <label>
+                  <span>Advanced Settings PIN</span>
+                  <input id="advanced-pin" type="password" inputmode="numeric" pattern="[0-9]+" autocomplete="off" required>
+                </label>
+              </div>
+            </fieldset>
           </form>
 
           <section class="panel" aria-labelledby="release-heading">
@@ -228,23 +254,24 @@
           </section>
         </div>
 
+        <p id="equipment-status" class="status" role="status" aria-live="polite" hidden></p>
         <div class="page-actions">
           <button type="button" data-back>Back</button>
-          <button id="continue-to-review" type="submit" class="primary" form="room-configuration" hidden>Continue to review</button>
+          <button id="continue-to-review" type="submit" class="primary" form="room-configuration" hidden>Verify and review</button>
         </div>
       </section>
 
       <section class="installer-page" data-page="deployment" aria-labelledby="deployment-heading" hidden>
         <div class="page-heading">
           <h1 id="deployment-heading" tabindex="-1">Review and deploy</h1>
-          <p>Review the verified Primary Codec, room settings, and selected release before deployment.</p>
+          <p>Review device checks, the selected release, and the proposed changes before deployment.</p>
         </div>
 
         <div class="workspace deployment-workspace">
-          <section class="panel" aria-labelledby="codec-heading">
+          <section class="panel" aria-labelledby="review-primary-heading">
             <div class="panel-heading">
               <div>
-                <h2 id="codec-heading">Primary Codec</h2>
+                <h2 id="review-primary-heading">Primary Codec</h2>
                 <p id="review-connection-status" role="status" aria-live="polite"></p>
               </div>
             </div>
@@ -266,6 +293,16 @@
             <p class="post-install"><strong>After installation</strong> · Configure Presenter Track on the Primary Codec for presenter-based camera automation.</p>
           </section>
         </div>
+
+        <section class="panel plan-panel" aria-labelledby="plan-heading">
+          <div class="panel-heading">
+            <div>
+              <h2 id="plan-heading">Proposed changes</h2>
+              <p>Generated macro previews omit passwords, usernames and the Advanced Settings PIN.</p>
+            </div>
+          </div>
+          <div id="deployment-plan"></div>
+        </section>
 
         <div class="page-actions">
           <button type="button" data-back>Back</button>

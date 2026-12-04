@@ -1,5 +1,6 @@
 const CONNECTION_RECOVERY =
   'Check the address and local network, allow local-network access for this site, trust the codec certificate in its Web UI, and verify the administrator credentials.';
+const switchStatusUrl = 'https://169.254.1.254/restconf/data/Cisco-IOS-XE-native:native?fields=version%3Bhostname';
 
 export function normalizeHost(input) {
   const address = input.trim();
@@ -102,6 +103,8 @@ export function openCodecSession(connect, { host, username, password }, {
         close,
         readIdentity: () => read(() => xapi.status.get('SystemUnit Hardware Module SerialNumber'), scalarText),
         readChecks: (threeWay = false) => readCodecChecks(xapi, read, threeWay),
+        readNodeChecks: () => collectReads(codecInventory(xapi, read)),
+        readSwitch: (credentials, allowInsecure) => readSwitch(xapi, read, credentials, allowInsecure),
       });
     }
 
@@ -181,19 +184,39 @@ function peripheralInventory(response) {
   return peripherals;
 }
 
-export function primaryCompatibilityIssues(codec) {
+export function codecModel(platform) {
+  return platform === 'Room Kit EQ' ? 'Codec EQ' : platform;
+}
+
+function versionAtLeast(value, minimumMajor, minimumMinor, prefix = '') {
+  if (typeof value !== 'string') return null;
+  const version = new RegExp('^' + prefix + '(\\d+)\\.(\\d+)', 'i').exec(value);
+  if (!version) return null;
+  const major = Number(version[1]);
+  const minor = Number(version[2]);
+  return major > minimumMajor || (major === minimumMajor && minor >= minimumMinor);
+}
+
+function platformIssues(codec) {
   const issues = [];
-  const supported = ['Codec Pro', 'Codec Pro G2', 'Room Kit EQ', 'Codec EQ'];
-  if (codec.platform && !supported.includes(codec.platform)) {
+  const supported = ['Codec Pro', 'Codec Pro G2', 'Codec EQ'];
+  if (codec.platform && !supported.includes(codecModel(codec.platform))) {
     issues.push(codec.platform + ' is outside the Blueprint’s supported codec models.');
   }
-  const version = /^(?:(?:room\s*os|ce)\s*)?(\d+)\.(\d+)\b/i.exec(codec.roomOs ?? '');
-  if (version) {
-    const major = Number(version[1]);
-    const minor = Number(version[2]);
-    if (major < 11 || (major === 11 && minor < 31)) {
-      issues.push('The Blueprint requires RoomOS 11.31 or newer.');
-    }
+  if (roomOsCompatible(codec.roomOs) === false) {
+    issues.push('The Blueprint requires RoomOS 11.31 or newer.');
+  }
+  return issues;
+}
+
+function roomOsCompatible(version) {
+  return versionAtLeast(version, 11, 31, '(?:(?:room\\s*os|ce)\\s*)?');
+}
+
+export function primaryCompatibilityIssues(codec) {
+  const issues = platformIssues(codec);
+  if (codecModel(codec.platform) === 'Codec EQ' && codec.avIntegrator === false) {
+    issues.push('Install the AV Integrator license on the Primary Codec EQ.');
   }
   for (const [index, connected] of (codec.videoInputs ?? []).entries()) {
     if (connected === false) issues.push('Connect the required source to Primary video input ' + (index + 1) + '.');
@@ -201,22 +224,114 @@ export function primaryCompatibilityIssues(codec) {
   return issues;
 }
 
-async function readCodecChecks(xapi, read, threeWay) {
-  const inputs = threeWay ? [1, 2, 3] : [1, 2];
-  const checks = {
+function codecInventory(xapi, read) {
+  return {
     platform: read(() => xapi.status.get('SystemUnit ProductPlatform'), scalarText),
     roomOs: read(() => xapi.status.get('SystemUnit Software Version'), scalarText),
     activeCalls: read(() => xapi.status.get('SystemUnit State NumberOfActiveCalls'), count),
     macroMode: read(() => xapi.config.get('Macros Mode'), (value) => option(value, ['On', 'Off'])),
+    macros: read(() => xapi.command('Macros Macro Get', { Content: 'False' }), macroInventory),
+    peripherals: read(() => xapi.status.get('Peripherals ConnectedDevice'), peripheralInventory),
+  };
+}
+
+async function readCodecChecks(xapi, read, threeWay) {
+  const inputs = threeWay ? [1, 2, 3] : [1, 2];
+  const inventory = codecInventory(xapi, read);
+  return collectReads({
+    ...inventory,
     httpClientMode: read(() => xapi.config.get('HttpClient Mode'), (value) => option(value, ['On', 'Off'])),
     httpClientTrust: read(() => xapi.config.get('HttpClient AllowInsecureHTTPS'), booleanValue),
     cameraMode: read(() => xapi.config.get('Video Input CameraConfigMode'), (value) => option(value, ['Auto', 'Manual'])),
-    macros: read(() => xapi.command('Macros Macro Get', { Content: 'False' }), macroInventory),
-    peripherals: read(() => xapi.status.get('Peripherals ConnectedDevice'), peripheralInventory),
     videoInputs: Promise.all(inputs.map((input) =>
       read(() => xapi.status.get(['Video', 'Input', 'Connector', input, 'Connected']), booleanValue))),
-  };
+    avIntegrator: inventory.platform.then((platform) => codecModel(platform) === 'Codec EQ'
+      ? read(() => xapi.status.get('SystemUnit Software OptionKeys AVIntegrator'), booleanValue)
+      : null),
+  });
+}
+
+async function collectReads(checks) {
   return Object.fromEntries(await Promise.all(
     Object.entries(checks).map(async ([name, result]) => [name, await result]),
   ));
+}
+
+export async function verifyNodeCodec(connect, node, credentials, signal) {
+  let session;
+  const close = () => session?.close();
+  try {
+    session = await openCodecSession(connect, { ...credentials, host: node.host }, { signal });
+    if (signal?.aborted) return { state: 'unavailable', message: 'Node verification was cancelled.' };
+    signal?.addEventListener('abort', close, { once: true });
+    const serial = await session.readIdentity();
+    if (!serial) return { state: 'failed', message: 'The Node serial number could not be verified.' };
+    if (normalizeSerial(serial) !== normalizeSerial(node.serial)) {
+      return { state: 'failed', message: 'The Node did not match its expected serial number.' };
+    }
+
+    const observed = await session.readNodeChecks();
+    const issues = platformIssues(observed);
+    if (observed.platform && codecModel(observed.platform) !== node.model) {
+      issues.push('The Node reports ' + observed.platform + '. Check the selected model.');
+    }
+    if (observed.macroMode === 'Off') issues.push('Enable Macros Mode on the Node.');
+    if (observed.activeCalls > 0) issues.push('Wait for the Node’s active calls to end.');
+    if (issues.length) return { state: 'failed', message: issues.join(' '), observed };
+    const unavailable = [
+      !observed.platform && 'platform',
+      roomOsCompatible(observed.roomOs) !== true && 'RoomOS version',
+      observed.activeCalls === null && 'active-call state',
+      !observed.macroMode && 'Macros Mode',
+      observed.peripherals === null && 'peripheral inventory',
+      observed.macros === null && 'macro inventory',
+    ].filter(Boolean);
+    if (unavailable.length) {
+      return {
+        state: 'unavailable',
+        message: 'Serial matched. Could not verify ' + unavailable.join(', ') + '. Check the Node account and retry.',
+        observed,
+      };
+    }
+    return { state: 'verified', message: 'Serial ' + serial + ' matched.', observed };
+  } catch {
+    return { state: 'failed', message: 'Unable to reach or sign in to this Node. ' + CONNECTION_RECOVERY };
+  } finally {
+    signal?.removeEventListener('abort', close);
+    close();
+  }
+}
+
+async function readSwitch(xapi, read, { username, password }, allowInsecure) {
+  const credentials = new TextEncoder().encode(username + ':' + password);
+  const authorization = btoa(String.fromCharCode(...credentials));
+  const result = await read(() => xapi.command('HttpClient Get', {
+    Url: switchStatusUrl,
+    Header: ['Accept: application/yang-data+json', 'Authorization: Basic ' + authorization],
+    AllowInsecureHTTPS: allowInsecure === true ? 'True' : 'False',
+    ResultBody: 'PlainText',
+    ResponseSizeLimit: 4096,
+    Timeout: 5,
+  }).catch((error) => {
+    const status = error?.data?.StatusCode ?? error?.data?.HttpClientGetResult?.StatusCode;
+    return { StatusCode: status };
+  }), decodeSwitch);
+  return result ?? { state: 'unavailable', message: 'Switch status could not be read through the Primary Codec.' };
+}
+
+function decodeSwitch(response) {
+  if (!response || typeof response !== 'object') return null;
+  const status = Number(scalar(response.StatusCode));
+  if (status === 401 || status === 403) {
+    return { state: 'failed', message: 'The switch rejected the supplied credentials or access to RESTCONF.' };
+  }
+  if (status !== 200) return null;
+  const native = JSON.parse(response.Body)['Cisco-IOS-XE-native:native'];
+  const version = scalarText(native?.version);
+  const hostname = scalarText(native?.hostname);
+  const supported = versionAtLeast(version, 17, 15);
+  if (supported === null) return null;
+  return supported
+    ? { state: 'verified', version, hostname, message: 'Switch reachable from the Primary Codec.' }
+    : { state: 'failed', version, hostname, message: 'The Catalyst switch requires IOS XE 17.15 or newer.' };
 }

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { normalizeHost, normalizeSerial, openCodecSession, primaryCompatibilityIssues } from '../src/device.js';
+import { normalizeHost, normalizeSerial, openCodecSession, primaryCompatibilityIssues, verifyNodeCodec } from '../src/device.js';
 
 function fakeCodec({
   serial = 'ABC123',
   activeCalls = '0',
+  platform = 'Codec Pro G2',
+  avIntegrator,
   rejectConfig,
+  switchResponse,
+  switchError,
   macroInventory = { Macro: [{ Name: 'DWS_Core', Active: 'True' }] },
   peripherals = { ConnectedDevice: [
     { Type: 'AudioMicrophone', Name: 'Table Microphone Pro', SerialNumber: 'MIC-1', ID: 'mic-1', Status: 'Connected' },
@@ -25,8 +29,9 @@ function fakeCodec({
       if (hang) return new Promise(() => {});
       return {
         'SystemUnit Hardware Module SerialNumber': { Value: serial },
-        'SystemUnit ProductPlatform': 'Codec Pro G2',
+        'SystemUnit ProductPlatform': platform,
         'SystemUnit Software Version': 'RoomOS 26.1.0',
+        'SystemUnit Software OptionKeys AVIntegrator': avIntegrator,
         'SystemUnit State NumberOfActiveCalls': activeCalls,
         'Peripherals ConnectedDevice': peripherals,
         'Video Input Connector 1 Connected': 'True',
@@ -49,6 +54,10 @@ function fakeCodec({
   };
   xapi.command = async (name, params) => {
     operations.push(['command', name, params]);
+    if (name === 'HttpClient Get') {
+      if (switchError) throw switchError;
+      return switchResponse;
+    }
     return macroInventory;
   };
   xapi.close = () => {
@@ -99,6 +108,7 @@ test('reads identity, configuration and macro inventory without a setup write', 
       { type: 'RoomScheduler', name: 'Scheduler', role: 'Scheduler', serial: null, id: null },
     ],
     videoInputs: [true, true],
+    avIntegrator: null,
   });
   assert.deepEqual(target.operations.filter(([type]) => type === 'command'), [
     ['command', 'Macros Macro Get', { Content: 'False' }],
@@ -117,6 +127,67 @@ test('reports malformed or unavailable results as unknown', async () => {
   assert.equal(observed.macros, null);
   assert.equal(observed.peripherals, null);
   session.close();
+});
+
+test('reads the AV Integrator option for a Primary Codec EQ', async () => {
+  const target = fakeCodec({ platform: 'Room Kit EQ', avIntegrator: 'False' });
+  const session = await openCodecSession(target.connect, credentials);
+  const observed = await session.readChecks();
+  assert.equal(observed.avIntegrator, false);
+  assert.match(primaryCompatibilityIssues(observed)[0], /Install the AV Integrator license/);
+  session.close();
+});
+
+test('checks the expected Node serial before inventory and closes each verification session', async () => {
+  const node = { host: credentials.host, serial: 'abc-123', model: 'Codec Pro G2' };
+  const verified = fakeCodec();
+  const result = await verifyNodeCodec(verified.connect, node, credentials);
+  assert.equal(result.state, 'verified');
+  assert.equal(result.observed.peripherals[0].serial, 'MIC-1');
+  assert.equal(verified.closed, 1);
+  assert.deepEqual(verified.operations.filter(([type]) => type === 'command'), [
+    ['command', 'Macros Macro Get', { Content: 'False' }],
+  ]);
+
+  const wrongNode = fakeCodec({ serial: 'OTHER' });
+  assert.match((await verifyNodeCodec(wrongNode.connect, node, credentials)).message, /did not match/);
+  assert.deepEqual(wrongNode.operations, [['status', 'SystemUnit Hardware Module SerialNumber']]);
+  assert.equal(wrongNode.closed, 1);
+
+  const busy = fakeCodec({ activeCalls: '1' });
+  assert.match((await verifyNodeCodec(busy.connect, node, credentials)).message, /active calls/);
+  const unavailable = fakeCodec({ peripherals: {} });
+  assert.equal((await verifyNodeCodec(unavailable.connect, node, credentials)).state, 'unavailable');
+  const unreachable = await verifyNodeCodec(() => { throw new Error('Socket unavailable'); }, node, credentials);
+  assert.equal(unreachable.state, 'failed');
+  assert.match(unreachable.message, /reach or sign in/);
+});
+
+test('reads only scoped Catalyst status and distinguishes known failures from unavailable evidence', async () => {
+  const response = (version) => ({
+    StatusCode: '200', Body: JSON.stringify({ 'Cisco-IOS-XE-native:native': { version, hostname: 'room-switch' } }),
+  });
+  const scenarios = [
+    [{ switchResponse: response('17.15a') }, 'verified'],
+    [{ switchResponse: response('17.9') }, 'failed'],
+    [{ switchResponse: { StatusCode: '401' } }, 'failed'],
+    [{ switchError: { data: { StatusCode: '403' } } }, 'failed'],
+    [{ switchResponse: { StatusCode: '200', Body: '<invalid>' } }, 'unavailable'],
+  ];
+  for (const [fixture, expected] of scenarios) {
+    const target = fakeCodec(fixture);
+    const session = await openCodecSession(target.connect, credentials);
+    const result = await session.readSwitch(credentials, false);
+    assert.equal(result.state, expected);
+    assert.equal(target.operations.length, 1);
+    const [type, command, params] = target.operations[0];
+    assert.equal(type, 'command');
+    assert.equal(command, 'HttpClient Get');
+    assert.equal(new URL(params.Url).searchParams.get('fields'), 'version;hostname');
+    assert.equal(params.AllowInsecureHTTPS, 'False');
+    assert.equal(params.Header[1], 'Authorization: Basic ' + btoa('admin:test-fixture'));
+    session.close();
+  }
 });
 
 test('checks the third video input only for Three Way and reports known Primary incompatibilities', async () => {

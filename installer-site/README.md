@@ -12,9 +12,11 @@ npm run dev
 
 Development uses two clearly labeled sample releases. To preview a packaged build of those fixtures, run `npm run build:fixtures` followed by `npm run preview:fixtures`. Fixture builds go to `dist-fixtures/`.
 
-When local developer tools are installed, the bottom-right gear appears on every localhost fixture page. The panel can jump to a page, skip to the next page, or show simulated Primary Codec readings. Local tools are loaded from the Git-ignored `.local/` directory.
+When local developer tools are installed, the bottom-right gear appears on every localhost fixture page. It can skip pages or simulate Primary Codec, Node Codec, and switch checks. Local tools are loaded from the Git-ignored `.local/` directory.
 
 The codec Web UI link opens the endpoint's HTTPS page for certificate trust. Connect from a computer on the codec's network with a RoomOS administrator account and the expected serial number. Allow local-network access if the browser prompts. Disconnect closes the read-only session and clears the sign-in fields.
+
+**Verify and review** matches each Node Codec against its expected serial and reads Catalyst IOS XE status through the Primary Codec. If switch status is unavailable, the review shows the installer’s earlier switch certification. The review lists existing Blueprint macros and proposed settings and macro changes for each codec. Generated previews redact credentials and the Advanced Settings PIN.
 
 ## Build from published releases
 

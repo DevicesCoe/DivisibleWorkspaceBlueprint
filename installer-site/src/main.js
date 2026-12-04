@@ -3,13 +3,14 @@ import { version as installerVersion } from '../package.json';
 import './vendor/magnetic/token-theme-light-variables.css';
 import './styles.css';
 import { mountConfiguration } from './configuration.js';
-import { normalizeHost, normalizeSerial, openCodecSession, primaryCompatibilityIssues } from './device.js';
+import { normalizeHost, normalizeSerial, openCodecSession, primaryCompatibilityIssues, verifyNodeCodec } from './device.js';
 import {
   baselineEvidence, installationGuide, prerequisiteDependency, prerequisiteProgress, prerequisites,
   removeBlockedConfirmations, supportedSwitches,
 } from './prerequisites.js';
 import { fetchCatalog, verifyRelease } from './releases.js';
 import { loadReadme } from './readme.js';
+import { roomPlan } from './plan.js';
 
 const byId = (id) => document.getElementById(id);
 byId('footer-year').textContent = String(new Date().getFullYear());
@@ -82,6 +83,9 @@ const confirmations = new Set();
 let resetNotice = '';
 let codec = null;
 let previewCodec = null;
+let previewEquipment;
+let equipment;
+let equipmentAttempt;
 
 function room() {
   return {
@@ -118,18 +122,40 @@ function incompletePrerequisites() {
 
 function renderProgress() {
   const { confirmed, total, blocked } = currentProgress();
+  const failed = blocked || equipment?.switch.state === 'failed' ||
+    equipment?.nodes.some((check) => check.state !== 'verified');
   const summary = confirmed + ' of ' + total + ' confirmed';
-  byId('prerequisite-warning').hidden = confirmed === total && Boolean(switchModel.value) && !blocked;
-  byId('warning-progress').textContent = blocked ? 'Resolve the failed Primary Codec check.' : summary;
-  byId('progress').textContent = [summary, blocked ? 'Resolve the failed check' : resetNotice].filter(Boolean).join(' · ');
+  byId('prerequisite-warning').hidden = confirmed === total && Boolean(switchModel.value) && !failed;
+  byId('warning-progress').textContent = failed ? 'Resolve the device checks.' : summary;
+  byId('progress').textContent = [summary, failed ? 'Resolve the device checks' : resetNotice].filter(Boolean).join(' · ');
   if (!prerequisiteFeedback.hidden) setStatus(prerequisiteFeedback, 'failed', incompletePrerequisites());
   if (currentPage === 'deployment') renderDeploymentReview();
 }
 
 function renderEvidence(preview = null) {
-  const evidence = baselineEvidence(preview ?? codec);
+  const observed = preview ?? codec;
+  const nodes = equipment?.nodes ?? [];
+  const evidence = baselineEvidence(observed);
   const message = evidence && preview ? 'Simulated · ' + evidence.text : evidence?.text ?? '';
   setStatus(byId('baseline-evidence'), evidence?.state ?? '', message);
+  const inputs = observed?.videoInputs ?? [];
+  const wiring = [
+    observed?.platform,
+    observed?.roomOs,
+    inputs.length ? inputs.filter((input) => input === true).length + ' of ' + inputs.length + ' required video inputs connected' : '',
+    observed?.peripherals ? observed.peripherals.length + ' connected peripherals reported' : '',
+    observed?.avIntegrator === true ? 'AV Integrator license verified' : '',
+    observed?.activeCalls != null ? observed.activeCalls + ' active calls at verification' : '',
+    ...nodes.map(({ observed: node }, index) => node
+      ? 'Node ' + (index + 1) + ' · ' + [node.platform, node.roomOs, peripheralSummary(node)].filter(Boolean).join(' · ') : ''),
+  ].filter(Boolean);
+  const primaryIssues = observed ? primaryCompatibilityIssues(observed) : [];
+  setStatus(byId('wiring-evidence'), primaryIssues.length ? 'failed' : '',
+    wiring.length ? (preview ? 'Simulated · ' : '') + [...wiring, ...primaryIssues].join(' · ') : '');
+  const switchCheck = equipment?.switch;
+  setStatus(byId('switch-provisioning-evidence'), switchCheck?.state ?? '', switchCheck ? switchSummary(switchCheck) : '');
+  setStatus(byId('node-accounts-evidence'), nodes.some((node) => node.state === 'failed') ? 'failed' : '',
+    nodes.map(({ message }, index) => 'Node ' + (index + 1) + ' · ' + message).join(' '));
   renderProgress();
 }
 
@@ -153,8 +179,9 @@ function renderChecklist() {
     checkbox.type = 'checkbox';
     checkbox.id = 'confirm-' + item.id;
     checkbox.setAttribute('aria-labelledby', 'prerequisite-' + item.id);
+    const hasEvidence = ['baseline', 'wiring', 'switch-provisioning', 'node-accounts'].includes(item.id);
     checkbox.setAttribute('aria-describedby', 'detail-' + item.id + ' dependency-' + item.id +
-      (item.evidence ? ' baseline-evidence' : ''));
+      (hasEvidence ? ' ' + item.id + '-evidence' : ''));
     checkbox.addEventListener('change', () => {
       resetNotice = '';
       if (checkbox.checked) confirmations.add(item.id);
@@ -184,9 +211,9 @@ function renderChecklist() {
       links.append(...item.links.map(externalLink));
       listItem.append(links);
     }
-    if (item.evidence) {
+    if (hasEvidence) {
       const status = element('p', undefined, 'check-evidence');
-      status.id = 'baseline-evidence';
+      status.id = item.id + '-evidence';
       status.setAttribute('role', 'status');
       listItem.append(status);
     }
@@ -222,8 +249,71 @@ function inspectionIssues(observed) {
   return issues;
 }
 
+function switchSummary(check) {
+  return [
+    check.hostname,
+    check.version ? 'IOS XE ' + check.version : '',
+    check.message,
+    check.state === 'unavailable' && confirmations.has('switch-provisioning')
+      ? 'Using the installer’s switch certification.' : '',
+  ].filter(Boolean).join(' · ');
+}
+
+function installedBlueprintMacros(observed) {
+  if (!observed?.macros) return 'Macro inventory unavailable';
+  const names = observed.macros.filter(({ name }) => name.startsWith('DWS_'))
+    .map(({ name, active }) => name + (active ? ' (active)' : ''));
+  return names.join(', ') || 'None reported';
+}
+
+function peripheralSummary(observed) {
+  if (!observed?.peripherals) return 'Peripheral inventory unavailable';
+  const microphones = observed.peripherals.filter(({ type }) => type === 'AudioMicrophone').length;
+  const navigators = observed.peripherals.filter(({ role }) => role === 'Controller' || role === 'Scheduler')
+    .map(({ role }) => role);
+  return [microphones + (microphones === 1 ? ' microphone' : ' microphones'), ...navigators].join(' · ');
+}
+
+function renderPlan(primary) {
+  const container = byId('deployment-plan');
+  container.replaceChildren();
+  if (!equipment || !primary || !verifiedRelease) {
+    container.append(element('p', 'Verify equipment and select a verified release to preview the macro and RoomOS changes.'));
+    return;
+  }
+
+  const plans = roomPlan({
+    target: verifiedTarget ?? { host: 'Simulated Primary Codec' },
+    room: room(),
+    settings: equipment.settings,
+    primary,
+    nodeChecks: equipment.nodes,
+    release: verifiedRelease,
+  });
+  for (const plan of plans) {
+    const device = element('details', undefined, 'plan-device');
+    device.open = true;
+    device.append(element('summary', plan.label + ' · ' + plan.host));
+    const changes = element('ul', undefined, 'discovery-list');
+    for (const change of plan.changes) changes.append(element('li', change));
+    device.append(changes);
+    const macros = element('ul', undefined, 'discovery-list');
+    for (const { name, role, content } of plan.macros) {
+      const row = element('li', name + ' · ' + role);
+      if (content) {
+        const detail = element('details', undefined, 'macro-preview');
+        detail.append(element('summary', 'Preview ' + name), element('pre', content));
+        row.append(detail);
+      }
+      macros.append(row);
+    }
+    device.append(macros);
+    container.append(device);
+  }
+}
+
 function renderDeploymentReview() {
-  const { nodes, automation, microphone, ducking } = configuration.values();
+  const { nodes, automation, microphone, microphoneSource, ducking } = configuration.values();
   const { confirmed, total, blocked } = currentProgress();
   const review = byId('deployment-review');
   const targetReview = byId('primary-connection-target');
@@ -242,12 +332,13 @@ function renderDeploymentReview() {
       ['Platform', observed.platform ?? 'Unavailable'],
       ['RoomOS', observed.roomOs ?? 'Unavailable'],
       ['Active calls at verification', observed.activeCalls ?? 'Unavailable'],
+      ['Existing Blueprint macros', installedBlueprintMacros(observed)],
     ]);
   }
   review.replaceChildren();
   appendReviewRows(review, [
     ['Room', topology.selectedOptions[0].textContent + ' · ' + registration.selectedOptions[0].textContent],
-    ['Switch', switchModel.value || 'Not selected'],
+    ['Switch', [switchModel.value, equipment && switchSummary(equipment.switch)].filter(Boolean).join(' · ') || 'Not selected'],
     ['Prerequisites', confirmed + ' of ' + total + ' confirmed'],
     ...nodes.map(({ host, alias, model, displays, presenter }, index) => [
       'Node ' + (index + 1),
@@ -258,10 +349,21 @@ function renderDeploymentReview() {
     ['Presenter audio', microphone + (ducking ? ' · Ducking enabled' : '')],
     ['Release', verifiedRelease?.tag ?? 'Not verified'],
   ]);
+  for (const [index, node] of (equipment?.nodes ?? []).entries()) {
+    const found = node.observed;
+    appendReviewRows(review, [
+      ['Node ' + (index + 1) + ' verification', [node.message, found?.platform, found?.roomOs,
+        found ? peripheralSummary(found) : '', found?.activeCalls != null ? found.activeCalls + ' active calls' : ''].filter(Boolean).join(' · ')],
+      ['Node ' + (index + 1) + ' existing macros', installedBlueprintMacros(found)],
+    ]);
+  }
 
   const incomplete = incompletePrerequisites();
   const issues = inspectionIssues(observed);
-  byId('review-prerequisites').hidden = !incomplete && !blocked;
+  const nodeBlockers = equipment?.nodes.flatMap((node, index) =>
+    node.state === 'verified' ? [] : ['Node ' + (index + 1) + ' · ' + node.message]) ?? [];
+  const switchFailure = equipment?.switch.state === 'failed' ? equipment.switch.message : '';
+  byId('review-prerequisites').hidden = !incomplete && !blocked && !switchFailure && !nodeBlockers.length;
   let message = 'Connect to the Primary Codec in Configuration.';
   let state = '';
   if (incomplete || issues.length) {
@@ -269,6 +371,14 @@ function renderDeploymentReview() {
     message = incomplete || 'Resolve the failed Primary Codec checks before deployment.';
   } else if (!observed) {
     message = 'Reconnect to the Primary Codec in Configuration before deploying.';
+  } else if (!equipment) {
+    message = 'Verify the Node Codecs and switch in Configuration before deploying.';
+  } else if (nodeBlockers.length || switchFailure) {
+    state = 'failed';
+    message = [...nodeBlockers, switchFailure].filter(Boolean).join(' ');
+  } else if (microphoneSource === 'ip') {
+    state = 'failed';
+    message = 'Discover and select the specific presenter microphone before deploying.';
   } else if (!verifiedRelease) {
     message = 'Choose a verified Blueprint release in Configuration before deploying.';
   } else if (codec?.activeCalls === null) {
@@ -283,6 +393,7 @@ function renderDeploymentReview() {
     message = 'Primary Codec connected and release assets verified.';
   }
   setStatus(byId('deployment-status'), state, message);
+  renderPlan(observed);
 }
 
 for (const button of steps) {
@@ -317,22 +428,75 @@ byId('review-primary').addEventListener('click', () => {
   byId('codec-heading').focus();
 });
 configurationForm.addEventListener('input', () => {
+  discardEquipmentChecks();
   completedPages.delete('configuration');
   renderSteps();
 });
-configurationForm.addEventListener('submit', (event) => {
+configurationForm.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (equipmentAttempt) return;
   const message = incompletePrerequisites();
-  if (message) {
+  if (message && !previewCodec) {
     showPage('prerequisites');
     setStatus(prerequisiteFeedback, 'failed', message);
     prerequisiteFeedback.focus();
-  } else if ((codec || previewCodec) && !inspectionIssues(codec ?? previewCodec).length &&
-             configuration.validate(codec ? verifiedTarget?.host : '')) {
-    completedPages.add('configuration');
-    showPage('deployment');
+    return;
   }
+  if (!(codec || previewCodec) || inspectionIssues(codec ?? previewCodec).length ||
+      !configuration.validate(verifiedTarget, Boolean(previewCodec))) return;
+  await verifyEquipmentAndReview();
 });
+
+function discardEquipmentChecks() {
+  if (!equipment && !equipmentAttempt) return;
+  equipmentAttempt?.abort();
+  equipmentAttempt = undefined;
+  equipment = undefined;
+  byId('continue-to-review').disabled = false;
+  setStatus(byId('equipment-status'), '', '');
+  renderEvidence(previewCodec);
+}
+
+async function verifyEquipmentAndReview() {
+  const settings = configuration.values();
+  settings.nodes = settings.nodes.map((node) => ({ ...node, host: normalizeHost(node.host) }));
+  const controller = new AbortController();
+  equipmentAttempt = controller;
+  equipment = undefined;
+  byId('continue-to-review').disabled = true;
+  setStatus(byId('equipment-status'), '', 'Verifying the Node Codecs and switch…');
+  try {
+    let results;
+    if (previewCodec) {
+      if (!previewEquipment) throw new Error('Simulation unavailable.');
+      results = await previewEquipment(settings.nodes);
+    } else {
+      const credentials = configuration.credentials();
+      const [nodes, switchCheck] = await Promise.all([
+        Promise.all(settings.nodes.map((node) => verifyNodeCodec(connect, node, credentials.nodes, controller.signal))),
+        session.readSwitch(credentials.switch, codec.httpClientTrust),
+      ]);
+      results = { nodes, switch: switchCheck };
+    }
+    if (equipmentAttempt !== controller) return;
+    equipment = { ...results, settings };
+    renderEvidence(previewCodec);
+    setStatus(byId('equipment-status'), '', 'Equipment checks complete.');
+    if (currentPage === 'configuration') {
+      completedPages.add('configuration');
+      showPage('deployment');
+    }
+  } catch {
+    if (equipmentAttempt === controller) {
+      setStatus(byId('equipment-status'), 'failed', 'Equipment checks could not finish. Check the Primary connection, then retry.');
+    }
+  } finally {
+    if (equipmentAttempt === controller) {
+      equipmentAttempt = undefined;
+      byId('continue-to-review').disabled = false;
+    }
+  }
+}
 
 const codecForm = byId('codec-form');
 const hostInput = byId('codec-host');
@@ -404,7 +568,8 @@ function renderCodec() {
       ['Camera configuration', observed.cameraMode],
     ];
     if (['Codec EQ', 'Room Kit EQ'].includes(observed.platform)) {
-      rows.push(['AV Integrator license', 'Confirm on the Primary Codec EQ']);
+      rows.push(['AV Integrator license', observed.avIntegrator == null
+        ? 'Unavailable · Check on the Primary Codec EQ' : (observed.avIntegrator ? 'Installed' : 'Missing')]);
     }
     for (const [label, value] of rows) {
       const row = element('div');
@@ -436,6 +601,9 @@ function clearConnection(state, message, { keepUsername = false } = {}) {
   session = undefined;
   codec = null;
   previewCodec = null;
+  previewEquipment = undefined;
+  configuration.clearCredentials();
+  discardEquipmentChecks();
   passwordInput.value = '';
   if (!keepUsername) usernameInput.value = '';
   setStatus(codecStatus, state, message);
@@ -526,6 +694,8 @@ codecForm.addEventListener('submit', async (event) => {
   const controller = new AbortController();
   attempt = controller;
   previewCodec = null;
+  previewEquipment = undefined;
+  discardEquipmentChecks();
   renderConnectionControls();
   renderCodec();
   setStatus(codecStatus, '', 'Connecting to the Primary Codec…');
@@ -645,12 +815,14 @@ if (import.meta.env.MODE === 'fixtures' && ['localhost', '127.0.0.1', '[::1]'].i
   const localTools = import.meta.glob('../.local/dev-tools.js');
   void localTools['../.local/dev-tools.js']?.().then(({ mountDevTools }) => mountDevTools({
     showPage,
-    showCodecPreview(preview) {
+    showCodecPreview(preview, inspectEquipment) {
       if (attempt || session) return false;
       if (!preview && codecStatus.dataset.state !== 'simulation') return true;
       const message = preview ? 'Simulated Primary Codec · No device connection' : '';
+      discardEquipmentChecks();
       setStatus(codecStatus, preview ? 'simulation' : '', message);
       previewCodec = preview;
+      previewEquipment = inspectEquipment;
       renderCodec();
       return true;
     },

@@ -360,6 +360,14 @@ input[type="checkbox"] {
   border: 0;
 }
 
+.field-note { margin-bottom: 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.plan-panel { margin-top: 18px; }
+.plan-device { margin-top: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.plan-device > summary { margin-bottom: 8px; overflow-wrap: anywhere; }
+.plan-device .discovery-list { line-height: 1.55; }
+.macro-preview { margin: 4px 0 8px; }
+.macro-preview summary { color: var(--accent-active); }
+.macro-preview pre { padding: 10px; overflow: auto; background: var(--base-bg-default); font-size: 13px; }
 .scheduler-toggle { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; font-weight: 450; }
 .scheduler-toggle input { margin-top: 0; }
 .checklist { list-style: none; padding: 0; border-top: 1px solid var(--border); }

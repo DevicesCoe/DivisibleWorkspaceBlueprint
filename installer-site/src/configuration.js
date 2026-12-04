@@ -1,4 +1,4 @@
-import { normalizeHost } from './device.js';
+import { normalizeHost, normalizeSerial } from './device.js';
 
 function nodeFields(number) {
   const fieldset = document.createElement('fieldset');
@@ -9,6 +9,10 @@ function nodeFields(number) {
       <label>
         <span>Hostname or IP address</span>
         <input name="host" type="text" spellcheck="false" autocapitalize="none" required>
+      </label>
+      <label>
+        <span>Expected serial number</span>
+        <input name="serial" type="text" spellcheck="false" autocapitalize="characters" required>
       </label>
       <label>
         <span>Room alias</span>
@@ -39,7 +43,17 @@ function nodeFields(number) {
         </select>
       </label>
     </div>
+    <button class="link-button" type="button" data-node-web-ui>Open Node Web UI</button>
   `;
+  const host = fieldset.querySelector('[name="host"]');
+  fieldset.querySelector('[data-node-web-ui]').addEventListener('click', () => {
+    try {
+      window.open('https://' + normalizeHost(host.value), '_blank', 'noopener,noreferrer');
+    } catch {
+      host.setCustomValidity('Enter a valid hostname or IP address for this Node.');
+      host.reportValidity();
+    }
+  });
   return fieldset;
 }
 
@@ -48,6 +62,12 @@ export function mountConfiguration(form) {
   form.querySelector('#node-settings').append(...nodes);
   const microphone = form.querySelector('#presenter-mic');
   const ducking = form.querySelector('#audio-ducking');
+  const nodeUser = form.querySelector('#runtime-node-user');
+  const nodePassword = form.querySelector('#runtime-node-password');
+  const switchUser = form.querySelector('#runtime-switch-user');
+  const switchPassword = form.querySelector('#runtime-switch-password');
+  const pin = form.querySelector('#advanced-pin');
+  const runtimeFields = [nodeUser, nodePassword, switchUser, switchPassword, pin];
 
   function syncAudio() {
     ducking.disabled = !['usb', 'analog'].includes(microphone.value);
@@ -85,18 +105,28 @@ export function mountConfiguration(form) {
       nodes: network,
       automation: form.querySelector('#camera-automation').value,
       microphone: microphone.value ? microphone.selectedOptions[0].textContent : 'Not selected',
+      microphoneSource: microphone.value,
       ducking: ducking.checked,
     };
   }
 
   form.addEventListener('input', () => {
     for (const field of form.querySelectorAll('[name]')) field.setCustomValidity('');
+    nodeUser.setCustomValidity('');
+    switchUser.setCustomValidity('');
   });
 
-  function validate(primaryHost) {
-    const hosts = new Set(primaryHost ? [primaryHost] : []);
+  function validate(primary, simulated) {
+    const hosts = new Set(primary ? [primary.host] : []);
+    const serials = new Set(primary ? [primary.serial] : []);
+    for (const field of runtimeFields) field.required = !simulated;
+    for (const field of [nodeUser, switchUser]) {
+      field.setCustomValidity(field.value && (!field.value.trim() || field.value.includes(':'))
+        ? 'Enter the account username without a colon.' : '');
+    }
     for (const node of nodes.filter((node) => !node.disabled)) {
       const hostField = node.querySelector('[name="host"]');
+      const serialField = node.querySelector('[name="serial"]');
       const alias = node.querySelector('[name="alias"]');
       const presenter = node.querySelector('[name="presenter"]');
       const model = node.querySelector('[name="model"]').value;
@@ -111,6 +141,11 @@ export function mountConfiguration(form) {
           hostField.setCustomValidity('Enter a valid hostname or IP address for this Node.');
         }
       }
+      const serial = normalizeSerial(serialField.value);
+      serialField.setCustomValidity('');
+      if (serialField.value && !serial) serialField.setCustomValidity('Enter the expected Node serial number.');
+      else if (serials.has(serial)) serialField.setCustomValidity('Each codec must have a different serial number.');
+      else if (serial) serials.add(serial);
       alias.setCustomValidity(alias.value && !alias.value.trim() ? 'Enter a room alias for this Node.' : '');
       let conflict = '';
       if (model === 'Codec Pro' && presenter.value === 'IP') {
@@ -123,5 +158,16 @@ export function mountConfiguration(form) {
     return form.reportValidity();
   }
 
-  return { setTopology, setPeripherals, validate, values };
+  function credentials() {
+    return {
+      nodes: { username: nodeUser.value.trim(), password: nodePassword.value },
+      switch: { username: switchUser.value.trim(), password: switchPassword.value },
+    };
+  }
+
+  function clearCredentials() {
+    for (const field of runtimeFields) field.value = '';
+  }
+
+  return { setTopology, setPeripherals, validate, values, credentials, clearCredentials };
 }
