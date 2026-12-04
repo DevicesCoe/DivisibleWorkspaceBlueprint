@@ -1,4 +1,4 @@
-import { normalizeHost, normalizeSerial } from './device.js';
+import { normalizeHost } from './device.js';
 
 function nodeFields(number) {
   const fieldset = document.createElement('fieldset');
@@ -48,11 +48,9 @@ export function mountConfiguration(form) {
   form.querySelector('#node-settings').append(...nodes);
   const microphone = form.querySelector('#presenter-mic');
   const ducking = form.querySelector('#audio-ducking');
-  const primaryHost = form.querySelector('#codec-host');
-  const primarySerial = form.querySelector('#codec-serial');
 
   function syncAudio() {
-    ducking.disabled = microphone.value === 'ip';
+    ducking.disabled = !['usb', 'analog'].includes(microphone.value);
     if (ducking.disabled) ducking.checked = false;
   }
   microphone.addEventListener('change', syncAudio);
@@ -63,13 +61,30 @@ export function mountConfiguration(form) {
     nodes[1].disabled = !threeWay;
   }
 
+  function setPeripherals(peripherals) {
+    const selected = microphone.value;
+    const microphones = new Map();
+    for (const { type, serial, name } of peripherals ?? []) {
+      if (type === 'AudioMicrophone' && serial) microphones.set(serial, name || 'Cisco IP microphone');
+    }
+    microphone.replaceChildren(
+      new Option('Select the presenter microphone', ''),
+      ...Array.from(microphones, ([serial, name]) => new Option(name + ' · ' + serial, 'ip:' + serial)),
+      new Option('USB', 'usb'),
+      new Option('Analog', 'analog'),
+    );
+    if (peripherals == null) microphone.add(new Option('Cisco IP microphone · inventory unavailable', 'ip'));
+    if (Array.from(microphone.options).some(({ value }) => value === selected)) microphone.value = selected;
+    syncAudio();
+  }
+
   function values() {
     const network = nodes.filter((node) => !node.disabled).map((node) =>
       Object.fromEntries(Array.from(node.querySelectorAll('[name]'), (field) => [field.name, field.value.trim()])));
     return {
       nodes: network,
       automation: form.querySelector('#camera-automation').value,
-      microphone: microphone.selectedOptions[0].textContent,
+      microphone: microphone.value ? microphone.selectedOptions[0].textContent : 'Not selected',
       ducking: ducking.checked,
     };
   }
@@ -78,19 +93,8 @@ export function mountConfiguration(form) {
     for (const field of form.querySelectorAll('[name]')) field.setCustomValidity('');
   });
 
-  function validate() {
-    const hosts = new Set();
-    primaryHost.setCustomValidity('');
-    if (primaryHost.value) {
-      try {
-        hosts.add(normalizeHost(primaryHost.value));
-      } catch (error) {
-        primaryHost.setCustomValidity(error.message);
-      }
-    }
-    primarySerial.setCustomValidity(primarySerial.value && !normalizeSerial(primarySerial.value)
-      ? 'Enter the expected Primary Codec serial number.'
-      : '');
+  function validate(primaryHost) {
+    const hosts = new Set(primaryHost ? [primaryHost] : []);
     for (const node of nodes.filter((node) => !node.disabled)) {
       const hostField = node.querySelector('[name="host"]');
       const alias = node.querySelector('[name="alias"]');
@@ -119,5 +123,5 @@ export function mountConfiguration(form) {
     return form.reportValidity();
   }
 
-  return { setTopology, validate, values };
+  return { setTopology, setPeripherals, validate, values };
 }

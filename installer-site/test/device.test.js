@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { normalizeHost, normalizeSerial, openCodecSession } from '../src/device.js';
+import { normalizeHost, normalizeSerial, openCodecSession, primaryCompatibilityIssues } from '../src/device.js';
 
 function fakeCodec({
   serial = 'ABC123',
   activeCalls = '0',
   rejectConfig,
   macroInventory = { Macro: [{ Name: 'DWS_Core', Active: 'True' }] },
+  peripherals = { ConnectedDevice: [
+    { Type: 'AudioMicrophone', Name: 'Table Microphone Pro', SerialNumber: 'MIC-1', ID: 'mic-1', Status: 'Connected' },
+    { Type: 'RoomScheduler', Name: 'Scheduler', Role: 'Scheduler', Status: 'Connected' },
+    { Type: 'TouchPanel', Status: 'LostConnection' },
+  ] },
   hang = false,
   becomeReady = true,
 } = {}) {
@@ -23,7 +28,11 @@ function fakeCodec({
         'SystemUnit ProductPlatform': 'Codec Pro G2',
         'SystemUnit Software Version': 'RoomOS 26.1.0',
         'SystemUnit State NumberOfActiveCalls': activeCalls,
-      }[name];
+        'Peripherals ConnectedDevice': peripherals,
+        'Video Input Connector 1 Connected': 'True',
+        'Video Input Connector 2 Connected': { Value: 'True' },
+        'Video Input Connector 3 Connected': 'False',
+      }[Array.isArray(name) ? name.join(' ') : name];
     },
   };
   xapi.config = {
@@ -85,6 +94,11 @@ test('reads identity, configuration and macro inventory without a setup write', 
     httpClientTrust: true,
     cameraMode: 'Auto',
     macros: [{ name: 'DWS_Core', active: true }],
+    peripherals: [
+      { type: 'AudioMicrophone', name: 'Table Microphone Pro', role: null, serial: 'MIC-1', id: 'mic-1' },
+      { type: 'RoomScheduler', name: 'Scheduler', role: 'Scheduler', serial: null, id: null },
+    ],
+    videoInputs: [true, true],
   });
   assert.deepEqual(target.operations.filter(([type]) => type === 'command'), [
     ['command', 'Macros Macro Get', { Content: 'False' }],
@@ -95,12 +109,27 @@ test('reads identity, configuration and macro inventory without a setup write', 
 });
 
 test('reports malformed or unavailable results as unknown', async () => {
-  const target = fakeCodec({ activeCalls: 'Disconnected', rejectConfig: 'Macros Mode', macroInventory: {} });
+  const target = fakeCodec({ activeCalls: 'Disconnected', rejectConfig: 'Macros Mode', macroInventory: {}, peripherals: {} });
   const session = await openCodecSession(target.connect, credentials);
   const observed = await session.readChecks();
   assert.equal(observed.activeCalls, null);
   assert.equal(observed.macroMode, null);
   assert.equal(observed.macros, null);
+  assert.equal(observed.peripherals, null);
+  session.close();
+});
+
+test('checks the third video input only for Three Way and reports known Primary incompatibilities', async () => {
+  const target = fakeCodec();
+  const session = await openCodecSession(target.connect, credentials);
+  const twoWay = await session.readChecks();
+  assert.deepEqual(primaryCompatibilityIssues(twoWay), []);
+  const threeWay = await session.readChecks(true);
+  assert.deepEqual(threeWay.videoInputs, [true, true, false]);
+  assert.match(primaryCompatibilityIssues(threeWay)[0], /video input 3/);
+  assert.match(primaryCompatibilityIssues({ roomOs: 'ce11.30.1' })[0], /11.31 or newer/);
+  assert.match(primaryCompatibilityIssues({ platform: 'Desk Pro' })[0], /supported codec models/);
+  assert.deepEqual(primaryCompatibilityIssues({ platform: 'Room Kit EQ', roomOs: 'RoomOS 26.1.0', videoInputs: [null] }), []);
   session.close();
 });
 

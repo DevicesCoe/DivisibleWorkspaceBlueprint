@@ -16,6 +16,7 @@ test('Cloud and Premise checklists preserve the registration, account and config
   assert.deepEqual(premise.map(({ id }) => id), [
     'wiring', 'switch-usb', 'switch-provisioning', 'registration', 'node-accounts', 'baseline', 'switch-save',
   ]);
+  assert.ok([...cloud, ...premise].every(({ certification }) => typeof certification === 'string' && certification.length > 0));
 });
 
 test('a missed required endpoint setting blocks readiness even when all steps are confirmed', () => {

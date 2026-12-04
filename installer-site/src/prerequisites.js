@@ -13,6 +13,7 @@ const switchModels = [
 const wiring = {
   id: 'wiring',
   title: 'Wire the room and connect the required peripherals',
+  certification: 'the room is wired and all required peripherals are connected',
   detail: 'Follow the room wiring diagram and microphone placement guidance. Check cameras, microphones, displays and control panels. Confirm the codecs meet the Blueprint’s hardware and RoomOS requirements, including the AV Integrator license on a Primary Codec EQ.',
 };
 
@@ -20,12 +21,14 @@ const switchSetup = [
   {
     id: 'switch-usb',
     title: 'Prepare the switch USB drive',
+    certification: 'I prepared the switch USB drive with the file for this Catalyst model and topology',
     detail: 'Use a 4 GB FAT32 partition. Copy the matching ciscortr.cfg to the root of the drive.',
     needsSwitchModel: true,
   },
   {
     id: 'switch-provisioning',
     title: 'Provision the Catalyst switch',
+    certification: 'the Catalyst switch is provisioned and running IOS XE 17.15 or newer',
     detail: 'Start the switch with the USB drive inserted and leave the codecs off until provisioning completes. Verify IOS XE 17.15 or newer.',
     requires: ['switch-usb'],
   },
@@ -34,6 +37,7 @@ const switchSetup = [
 const schedulers = {
   id: 'schedulers',
   title: 'Connect the Scheduler Panels',
+  certification: 'the Scheduler Panels are connected to the correct Catalyst ports',
   detail: 'Use the Catalyst ports specified in the wiring diagram after codec registration.',
   requires: ['registration'],
 };
@@ -41,6 +45,7 @@ const schedulers = {
 const switchSave = {
   id: 'switch-save',
   title: 'Save the switch configuration to startup config',
+  certification: 'I saved the switch configuration to startup config',
   detail: 'On the switch, save the running configuration so the room network settings persist after restart.',
   requires: ['switch-provisioning'],
 };
@@ -72,12 +77,14 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
     ...(cloud ? [{
       id: 'cloud-template',
       title: 'Create the configuration template in Control Hub',
+      certification: 'I created the baseline configuration template in Control Hub',
       detail: 'Create the baseline settings template in Control Hub before powering on and registering the codecs.',
       links: [controlHub],
     }] : []),
     {
       id: 'registration',
       title: 'Power on and register the codecs',
+      certification: 'the Primary Codec and ' + nodeLabel + ' are powered on and registered',
       detail: cloud
         ? 'Register the Primary Codec and ' + nodeLabel + ' to their own Control Hub workspaces.'
         : 'Register the Primary Codec and ' + nodeLabel + ' to the deployment’s call-control system.',
@@ -90,6 +97,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
   const accounts = {
     id: 'node-accounts',
     title: cloud ? 'Configure the Node room accounts and access' : 'Create the local codec administrator accounts',
+    certification: 'the required local Node accounts are configured and I have administrator access to the Primary Codec',
     detail: (cloud
       ? 'In Control Hub, use Run xCommand on each Node device to create the local account. '
       : 'In each Node codec’s Web UI, create the local administrator account. ') +
@@ -100,6 +108,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
   const baseline = {
     id: 'baseline',
     title: 'Apply the baseline settings to every codec',
+    certification: 'I applied the required baseline settings to every codec',
     detail: (cloud ? 'Apply the Control Hub template to all the codecs. ' : 'Apply the settings in each codec’s Web UI. ') +
       'Set Macros and HTTPClient Mode to On, AllowInsecureHTTPS to True, and CameraConfigMode to Auto as specified by the Blueprint.',
     evidence: 'baseline',

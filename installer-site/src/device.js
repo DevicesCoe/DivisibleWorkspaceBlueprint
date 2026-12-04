@@ -101,7 +101,7 @@ export function openCodecSession(connect, { host, username, password }, {
       resolve({
         close,
         readIdentity: () => read(() => xapi.status.get('SystemUnit Hardware Module SerialNumber'), scalarText),
-        readChecks: () => readCodecChecks(xapi, read),
+        readChecks: (threeWay = false) => readCodecChecks(xapi, read, threeWay),
       });
     }
 
@@ -160,7 +160,49 @@ function macroInventory(response) {
   return macros.sort((left, right) => left.name.localeCompare(right.name));
 }
 
-async function readCodecChecks(xapi, read) {
+function peripheralInventory(response) {
+  const inventory = Array.isArray(response) ? response : (response?.ConnectedDevice ?? response);
+  if (!Array.isArray(inventory) && !inventory?.Type) return null;
+  const records = Array.isArray(inventory) ? inventory : [inventory];
+  const peripherals = [];
+  for (const record of records) {
+    const type = scalarText(record?.Type);
+    if (!type) return null;
+    const status = scalarText(record.Status);
+    if (status && status !== 'Connected') continue;
+    peripherals.push({
+      type,
+      name: scalarText(record.Name),
+      role: scalarText(record.Role),
+      serial: scalarText(record.SerialNumber),
+      id: scalarText(record.ID),
+    });
+  }
+  return peripherals;
+}
+
+export function primaryCompatibilityIssues(codec) {
+  const issues = [];
+  const supported = ['Codec Pro', 'Codec Pro G2', 'Room Kit EQ', 'Codec EQ'];
+  if (codec.platform && !supported.includes(codec.platform)) {
+    issues.push(codec.platform + ' is outside the Blueprint’s supported codec models.');
+  }
+  const version = /^(?:(?:room\s*os|ce)\s*)?(\d+)\.(\d+)\b/i.exec(codec.roomOs ?? '');
+  if (version) {
+    const major = Number(version[1]);
+    const minor = Number(version[2]);
+    if (major < 11 || (major === 11 && minor < 31)) {
+      issues.push('The Blueprint requires RoomOS 11.31 or newer.');
+    }
+  }
+  for (const [index, connected] of (codec.videoInputs ?? []).entries()) {
+    if (connected === false) issues.push('Connect the required source to Primary video input ' + (index + 1) + '.');
+  }
+  return issues;
+}
+
+async function readCodecChecks(xapi, read, threeWay) {
+  const inputs = threeWay ? [1, 2, 3] : [1, 2];
   const checks = {
     platform: read(() => xapi.status.get('SystemUnit ProductPlatform'), scalarText),
     roomOs: read(() => xapi.status.get('SystemUnit Software Version'), scalarText),
@@ -170,6 +212,9 @@ async function readCodecChecks(xapi, read) {
     httpClientTrust: read(() => xapi.config.get('HttpClient AllowInsecureHTTPS'), booleanValue),
     cameraMode: read(() => xapi.config.get('Video Input CameraConfigMode'), (value) => option(value, ['Auto', 'Manual'])),
     macros: read(() => xapi.command('Macros Macro Get', { Content: 'False' }), macroInventory),
+    peripherals: read(() => xapi.status.get('Peripherals ConnectedDevice'), peripheralInventory),
+    videoInputs: Promise.all(inputs.map((input) =>
+      read(() => xapi.status.get(['Video', 'Input', 'Connector', input, 'Connected']), booleanValue))),
   };
   return Object.fromEntries(await Promise.all(
     Object.entries(checks).map(async ([name, result]) => [name, await result]),

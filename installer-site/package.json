@@ -12,7 +12,9 @@
     "test": "node --test"
   },
   "dependencies": {
-    "jsxapi": "6.0.0"
+    "dompurify": "3.4.12",
+    "jsxapi": "6.0.0",
+    "marked": "18.0.7"
   },
   "devDependencies": {
     "vite": "8.1.5"

@@ -3,12 +3,13 @@ import { version as installerVersion } from '../package.json';
 import './vendor/magnetic/token-theme-light-variables.css';
 import './styles.css';
 import { mountConfiguration } from './configuration.js';
-import { normalizeHost, normalizeSerial, openCodecSession } from './device.js';
+import { normalizeHost, normalizeSerial, openCodecSession, primaryCompatibilityIssues } from './device.js';
 import {
   baselineEvidence, installationGuide, prerequisiteDependency, prerequisiteProgress, prerequisites,
   removeBlockedConfirmations, supportedSwitches,
 } from './prerequisites.js';
 import { fetchCatalog, verifyRelease } from './releases.js';
+import { loadReadme } from './readme.js';
 
 const byId = (id) => document.getElementById(id);
 byId('footer-year').textContent = String(new Date().getFullYear());
@@ -73,11 +74,13 @@ const switchModel = byId('switch-model');
 const schedulers = byId('scheduler-panels');
 const checklist = byId('checklist');
 const prerequisiteFeedback = byId('prerequisite-feedback');
+const certificationDialog = byId('certification-dialog');
 const configurationForm = byId('room-configuration');
 const configuration = mountConfiguration(configurationForm);
 const confirmations = new Set();
 let resetNotice = '';
 let codec = null;
+let previewCodec = null;
 
 function room() {
   return {
@@ -163,7 +166,7 @@ function renderChecklist() {
       renderProgress();
     });
 
-    const title = element('strong', item.title);
+    const title = element('strong', 'I certify that ' + item.certification + '.');
     title.id = 'prerequisite-' + item.id;
     const detail = element('span', item.detail, 'detail');
     detail.id = 'detail-' + item.id;
@@ -210,16 +213,36 @@ function appendReviewRows(list, rows) {
   }
 }
 
+function inspectionIssues(observed) {
+  if (!observed) return [];
+  const issues = primaryCompatibilityIssues(observed);
+  const baseline = baselineEvidence(observed);
+  if (baseline.state === 'failed') issues.push(baseline.text);
+  return issues;
+}
+
 function renderDeploymentReview() {
   const { nodes, automation, microphone, ducking } = configuration.values();
   const { confirmed, total, blocked } = currentProgress();
   const review = byId('deployment-review');
   const targetReview = byId('primary-connection-target');
+  const observed = codec ?? previewCodec;
+  byId('review-connection-status').textContent = codec
+    ? 'Primary Codec connected.'
+    : (previewCodec ? 'Simulated Primary Codec checks.' : 'Reconnect in Configuration to refresh the Primary Codec checks.');
+  byId('review-primary').textContent = observed ? 'Review Primary Codec checks' : 'Reconnect Primary Codec';
   targetReview.replaceChildren();
   appendReviewRows(targetReview, [
     ['Hostname or IP address', hostInput.value.trim() || 'Not entered'],
     ['Expected serial', serialInput.value.trim() || 'Not entered'],
   ]);
+  if (observed) {
+    appendReviewRows(targetReview, [
+      ['Platform', observed.platform ?? 'Unavailable'],
+      ['RoomOS', observed.roomOs ?? 'Unavailable'],
+      ['Active calls at verification', observed.activeCalls ?? 'Unavailable'],
+    ]);
+  }
   review.replaceChildren();
   appendReviewRows(review, [
     ['Room', topology.selectedOptions[0].textContent + ' · ' + registration.selectedOptions[0].textContent],
@@ -236,21 +259,24 @@ function renderDeploymentReview() {
   ]);
 
   const incomplete = incompletePrerequisites();
+  const issues = inspectionIssues(observed);
   byId('review-prerequisites').hidden = !incomplete && !blocked;
-  let message = 'Connect to the Primary Codec to verify its readiness.';
+  let message = 'Connect to the Primary Codec in Configuration.';
   let state = '';
-  if (incomplete || blocked) {
+  if (incomplete || issues.length) {
     state = 'failed';
-    message = incomplete || 'Resolve the failed Primary Codec baseline check before deployment.';
+    message = incomplete || 'Resolve the failed Primary Codec checks before deployment.';
+  } else if (!observed) {
+    message = 'Reconnect to the Primary Codec in Configuration before deploying.';
   } else if (!verifiedRelease) {
     message = 'Choose a verified Blueprint release in Configuration before deploying.';
-  } else if (catalog?.fixture) {
-    message = 'Sample release verified for preview.';
   } else if (codec?.activeCalls === null) {
     message = 'Active-call state is unavailable. Reconnect to refresh the check.';
   } else if (codec?.activeCalls > 0) {
     state = 'failed';
     message = 'Wait for active calls to end before deployment.';
+  } else if (catalog?.fixture) {
+    message = 'Sample release verified for preview.';
   } else if (codec) {
     state = 'verified';
     message = 'Primary Codec connected and release assets verified.';
@@ -271,6 +297,12 @@ pages[1].querySelector('[data-next]').addEventListener('click', () => {
   if (message) {
     prerequisiteFeedback.focus();
   } else {
+    certificationDialog.returnValue = '';
+    certificationDialog.showModal();
+  }
+});
+certificationDialog.addEventListener('close', () => {
+  if (certificationDialog.returnValue === 'certify' && !incompletePrerequisites()) {
     completedPages.add('prerequisites');
     showPage('configuration');
   }
@@ -279,6 +311,10 @@ for (const [index, page] of pages.entries()) {
   page.querySelector('[data-back]')?.addEventListener('click', () => showPage(pages[index - 1].dataset.page));
 }
 byId('review-prerequisites').addEventListener('click', () => showPage('prerequisites'));
+byId('review-primary').addEventListener('click', () => {
+  showPage('configuration');
+  byId('codec-heading').focus();
+});
 configurationForm.addEventListener('input', () => {
   completedPages.delete('configuration');
   renderSteps();
@@ -290,7 +326,8 @@ configurationForm.addEventListener('submit', (event) => {
     showPage('prerequisites');
     setStatus(prerequisiteFeedback, 'failed', message);
     prerequisiteFeedback.focus();
-  } else if (configuration.validate()) {
+  } else if ((codec || previewCodec) && !inspectionIssues(codec ?? previewCodec).length &&
+             configuration.validate(codec ? verifiedTarget?.host : '')) {
     completedPages.add('configuration');
     showPage('deployment');
   }
@@ -303,9 +340,8 @@ const usernameInput = byId('codec-user');
 const passwordInput = byId('codec-password');
 const connectButton = byId('connect');
 const disconnectButton = byId('disconnect');
-const editPrimary = byId('edit-primary');
 const codecStatus = byId('codec-status');
-let target = { host: '', serial: '' };
+let verifiedTarget;
 let attempt;
 let session;
 
@@ -313,14 +349,43 @@ function renderConnectionControls() {
   const locked = Boolean(attempt || session);
   for (const input of [hostInput, serialInput, usernameInput, passwordInput]) input.disabled = locked;
   connectButton.disabled = locked;
-  editPrimary.disabled = locked;
   connectButton.hidden = Boolean(session) && !attempt;
   disconnectButton.hidden = !locked;
   disconnectButton.textContent = attempt ? 'Cancel' : 'Disconnect';
 }
 
-function renderCodec(preview = null) {
-  const observed = preview ?? codec;
+function renderCodecHardware(observed) {
+  const hardware = byId('codec-hardware');
+  hardware.replaceChildren();
+  if (!observed) return;
+  const inputs = element('ul', undefined, 'discovery-list');
+  for (const [index, connected] of (observed.videoInputs ?? []).entries()) {
+    const status = connected === null ? 'Unavailable' : (connected ? 'Connected' : 'Disconnected');
+    inputs.append(element('li', 'Video input ' + (index + 1) + ' · ' + status));
+  }
+  if (!inputs.childElementCount) inputs.append(element('li', 'Video input checks unavailable'));
+  hardware.append(inputs);
+
+  const peripherals = observed.peripherals;
+  if (!peripherals?.length) {
+    hardware.append(element('p', peripherals ? 'No attached peripherals reported.' : 'Peripheral inventory unavailable.'));
+    return;
+  }
+  const list = element('ul', undefined, 'discovery-list');
+  for (const { type, name, role, serial } of peripherals) {
+    const label = name || { AudioMicrophone: 'Microphone', TouchPanel: 'Room Navigator', RoomScheduler: 'Room Navigator' }[type] || type;
+    list.append(element('li', [label, role, serial].filter(Boolean).join(' · ')));
+  }
+  hardware.append(list);
+}
+
+function renderCodec() {
+  const observed = codec ?? previewCodec;
+  const issues = inspectionIssues(observed);
+  const showSettings = Boolean(observed) && !issues.length;
+  byId('configuration-settings').hidden = !showSettings;
+  byId('continue-to-review').hidden = !showSettings;
+  setStatus(byId('codec-issues'), 'failed', issues.join(' '));
   const observations = byId('codec-observations');
   const macros = byId('codec-macros');
   byId('codec-details').hidden = !observed;
@@ -328,7 +393,7 @@ function renderCodec(preview = null) {
   macros.replaceChildren();
   if (observed) {
     const rows = [
-      ['Identity', preview ? 'Simulated serial match' : 'Expected serial matched'],
+      ['Identity', previewCodec ? 'Simulated serial match' : 'Expected serial matched'],
       ['Platform', observed.platform],
       ['RoomOS', observed.roomOs],
       ['Active calls', observed.activeCalls],
@@ -337,6 +402,9 @@ function renderCodec(preview = null) {
       ['HTTPClient permits untrusted certificates', observed.httpClientTrust],
       ['Camera configuration', observed.cameraMode],
     ];
+    if (['Codec EQ', 'Room Kit EQ'].includes(observed.platform)) {
+      rows.push(['AV Integrator license', 'Confirm on the Primary Codec EQ']);
+    }
     for (const [label, value] of rows) {
       const row = element('div');
       const displayValue = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : (value ?? 'Unavailable');
@@ -355,7 +423,9 @@ function renderCodec(preview = null) {
       macros.append(list);
     }
   }
-  renderEvidence(preview);
+  renderCodecHardware(observed);
+  if (observed) configuration.setPeripherals(observed.peripherals);
+  renderEvidence(previewCodec);
 }
 
 function clearConnection(state, message, { keepUsername = false } = {}) {
@@ -364,6 +434,7 @@ function clearConnection(state, message, { keepUsername = false } = {}) {
   session?.close();
   session = undefined;
   codec = null;
+  previewCodec = null;
   passwordInput.value = '';
   if (!keepUsername) usernameInput.value = '';
   setStatus(codecStatus, state, message);
@@ -384,6 +455,7 @@ function resetConfirmations() {
 }
 
 function syncTarget() {
+  if (!verifiedTarget) return;
   let host;
   try {
     host = normalizeHost(hostInput.value);
@@ -391,9 +463,8 @@ function syncTarget() {
     host = hostInput.value.trim();
   }
   const serial = normalizeSerial(serialInput.value);
-  const changed = (target.host && host !== target.host) || (target.serial && serial !== target.serial);
-  target = { host, serial };
-  if (changed) {
+  if (host !== verifiedTarget.host || serial !== verifiedTarget.serial) {
+    verifiedTarget = undefined;
     resetConfirmations();
     clearConnection('', '', { keepUsername: true });
     renderChecklist();
@@ -406,6 +477,7 @@ for (const input of [topology, registration, switchModel, schedulers]) {
       updateSwitchModels();
       configuration.setTopology(topology.value === 'three-way');
     }
+    verifiedTarget = undefined;
     resetConfirmations();
     clearConnection('', '', { keepUsername: true });
     renderChecklist();
@@ -413,17 +485,13 @@ for (const input of [topology, registration, switchModel, schedulers]) {
 }
 hostInput.addEventListener('change', syncTarget);
 serialInput.addEventListener('change', syncTarget);
-editPrimary.addEventListener('click', () => {
-  showPage('configuration');
-  hostInput.focus();
-});
 
 byId('certificate').addEventListener('click', () => {
   try {
     const host = normalizeHost(hostInput.value);
     window.open('https://' + host, '_blank', 'noopener,noreferrer');
   } catch (error) {
-    setStatus(codecStatus, 'failed', error.message + ' Edit codec details in Configuration.');
+    setStatus(codecStatus, 'failed', error.message);
   }
 });
 
@@ -440,7 +508,7 @@ codecForm.addEventListener('submit', async (event) => {
   try {
     host = normalizeHost(hostInput.value);
   } catch (error) {
-    setStatus(codecStatus, 'failed', error.message + ' Edit codec details in Configuration.');
+    setStatus(codecStatus, 'failed', error.message);
     return;
   }
   const expectedSerial = normalizeSerial(serialInput.value);
@@ -456,6 +524,7 @@ codecForm.addEventListener('submit', async (event) => {
 
   const controller = new AbortController();
   attempt = controller;
+  previewCodec = null;
   renderConnectionControls();
   renderCodec();
   setStatus(codecStatus, '', 'Connecting to the Primary Codec…');
@@ -480,8 +549,9 @@ codecForm.addEventListener('submit', async (event) => {
         ? 'The codec did not match the expected serial number. Check the address and the serial number before reconnecting.'
         : 'Could not read the codec serial number. Check the administrator account and reconnect.');
     }
-    setStatus(codecStatus, '', 'Reading Primary Codec settings…');
-    const observations = await session.readChecks();
+    verifiedTarget = { host, serial: expectedSerial };
+    setStatus(codecStatus, '', 'Checking Primary Codec settings and hardware…');
+    const observations = await session.readChecks(topology.value === 'three-way');
     if (attempt !== controller) return;
     codec = observations;
     attempt = undefined;
@@ -568,6 +638,7 @@ configuration.setTopology(false);
 renderChecklist();
 renderConnectionControls();
 void initializeReleases();
+void loadReadme(byId('readme-content'));
 
 if (import.meta.env.MODE === 'fixtures' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   const localTools = import.meta.glob('../.local/dev-tools.js');
@@ -578,7 +649,8 @@ if (import.meta.env.MODE === 'fixtures' && ['localhost', '127.0.0.1', '[::1]'].i
       if (!preview && codecStatus.dataset.state !== 'simulation') return true;
       const message = preview ? 'Simulated Primary Codec · No device connection' : '';
       setStatus(codecStatus, preview ? 'simulation' : '', message);
-      renderCodec(preview);
+      previewCodec = preview;
+      renderCodec();
       return true;
     },
   }));

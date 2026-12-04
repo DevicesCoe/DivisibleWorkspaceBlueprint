@@ -4,15 +4,15 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
-    <meta name="description" content="Prepare a Divisible Workspace installation, check your Primary Codec and verify the Blueprint release.">
-    <title>Divisible Workspace Installer</title>
+    <meta name="description" content="Prepare a Divisible Workspace Blueprint installation, check your Primary Codec, and verify the release.">
+    <title>Divisible Workspace Blueprint Installer</title>
   </head>
   <body class="installer-shell">
     <a class="skip-link" href="#main">Skip to setup</a>
     <aside class="installation-rail">
       <header class="rail-brand">
         <span class="room-mark" aria-hidden="true"><span></span><span></span></span>
-        <span>Divisible Workspace</span>
+        <span>Divisible Workspace Blueprint</span>
       </header>
       <nav class="installation-steps" aria-label="Installation progress">
         <ol>
@@ -26,7 +26,7 @@
             <button type="button" data-step="configuration" disabled><span class="step-number" aria-hidden="true">3</span>Configuration</button>
           </li>
           <li>
-            <button type="button" data-step="deployment" disabled><span class="step-number" aria-hidden="true">4</span>Connect and deploy</button>
+            <button type="button" data-step="deployment" disabled><span class="step-number" aria-hidden="true">4</span>Review and deploy</button>
           </li>
         </ol>
       </nav>
@@ -35,8 +35,8 @@
     <main id="main" class="frame" tabindex="-1">
       <section class="installer-page" data-page="home" aria-labelledby="home-heading">
         <div class="page-heading">
-          <h1 id="home-heading" tabindex="-1">Divisible Workspace Installer</h1>
-          <p>Prepare a Two Way or Three Way Divisible Workspace. Confirm the room is ready, enter its configuration, and connect to the Primary Codec to check deployment readiness.</p>
+          <h1 id="home-heading" tabindex="-1">Divisible Workspace Blueprint Installer</h1>
+          <p>Prepare a Two Way or Three Way room with the Divisible Workspace Blueprint. Certify the prerequisites, verify the Primary Codec, and configure the room before reviewing deployment.</p>
         </div>
 
         <div class="panel home-panel">
@@ -50,6 +50,14 @@
           <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint#installation-top"
             target="_blank" rel="noopener noreferrer">Blueprint installation guides</a>
         </div>
+        <section class="panel readme-panel" aria-labelledby="readme-title">
+          <div class="panel-heading">
+            <h2 id="readme-title">Blueprint README</h2>
+            <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/blob/main/README.md"
+              target="_blank" rel="noopener noreferrer">View on GitHub</a>
+          </div>
+          <div id="readme-content" class="readme-content">Loading the Blueprint README…</div>
+        </section>
         <div class="page-actions home-actions">
           <button type="button" class="primary" data-next>Start installation</button>
         </div>
@@ -58,7 +66,7 @@
       <section class="installer-page" data-page="prerequisites" aria-labelledby="prerequisite-heading" hidden>
         <div class="page-heading">
           <h1 id="prerequisite-heading" tabindex="-1">Prerequisites</h1>
-          <p>Review every item and check it only after completing it. All applicable prerequisites must be confirmed before you continue.</p>
+          <p>Review each statement and check it when you can certify it is true. Certify all applicable prerequisites before continuing.</p>
         </div>
 
         <div class="prerequisite-layout">
@@ -98,7 +106,7 @@
 
             <div class="panel-heading checklist-heading">
               <div>
-                <h2>Confirm each item</h2>
+                <h2>Certify each prerequisite</h2>
                 <p>Reference links open in a new tab.</p>
                 <p id="installation-guide"></p>
               </div>
@@ -112,15 +120,72 @@
             </div>
           </div>
         </div>
+        <dialog id="certification-dialog" aria-labelledby="certification-heading" aria-describedby="certification-description">
+          <form method="dialog">
+            <h2 id="certification-heading">Confirm your prerequisite certifications</h2>
+            <p id="certification-description">By continuing, you certify that every checked statement is accurate and true for this room. Incomplete or inaccurate prerequisites can prevent a successful installation.</p>
+            <div class="page-actions">
+              <button value="cancel" autofocus>Review checklist</button>
+              <button value="certify" class="primary">Certify and continue</button>
+            </div>
+          </form>
+        </dialog>
       </section>
 
       <section class="installer-page" data-page="configuration" aria-labelledby="configuration-heading" hidden>
         <div class="page-heading">
           <h1 id="configuration-heading" tabindex="-1">Configuration</h1>
-          <p>Enter the settings for this room and choose the Blueprint release.</p>
+          <p>Verify the Primary Codec and discover its hardware before entering room settings.</p>
         </div>
 
-        <div class="workspace">
+        <section class="panel codec-preflight" aria-labelledby="codec-heading">
+          <div class="panel-heading">
+            <div>
+              <h2 id="codec-heading" tabindex="-1">Primary Codec</h2>
+              <p>Sign in for read-only identity, readiness, and peripheral checks.</p>
+            </div>
+          </div>
+          <form id="codec-form" autocomplete="off">
+            <div class="configuration-fields">
+              <label>
+                <span>Hostname or IP address</span>
+                <input id="codec-host" type="text" placeholder="codec.example.com" spellcheck="false" autocapitalize="none" required>
+              </label>
+              <label>
+                <span>Expected serial number</span>
+                <input id="codec-serial" type="text" placeholder="Serial from the device or inventory" spellcheck="false" autocapitalize="characters" required>
+              </label>
+              <label>
+                <span>Administrator username</span>
+                <input id="codec-user" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+              </label>
+              <label>
+                <span>Password</span>
+                <input id="codec-password" type="password" autocomplete="off" required>
+              </label>
+            </div>
+            <div class="actions">
+              <button id="connect" class="primary" type="submit">Connect and verify</button>
+              <button id="disconnect" type="button" hidden>Disconnect</button>
+              <button id="certificate" class="link-button" type="button">Open codec Web UI</button>
+            </div>
+            <p id="codec-status" class="status" role="status" aria-live="polite" hidden></p>
+          </form>
+          <div id="codec-details" hidden>
+            <dl id="codec-observations" class="review-list"></dl>
+            <p id="codec-issues" class="status" role="status" aria-live="polite" hidden></p>
+            <details open>
+              <summary>Discovered hardware</summary>
+              <div id="codec-hardware"></div>
+            </details>
+            <details>
+              <summary>Installed macros</summary>
+              <div id="codec-macros"></div>
+            </details>
+          </div>
+        </section>
+
+        <div id="configuration-settings" class="workspace" hidden>
           <form id="room-configuration" class="panel" autocomplete="off" novalidate>
             <div class="panel-heading">
               <div>
@@ -138,10 +203,8 @@
               </label>
               <label>
                 <span>Presenter microphone</span>
-                <select id="presenter-mic">
-                  <option value="ip">Cisco IP microphone</option>
-                  <option value="usb">USB</option>
-                  <option value="analog">Analog</option>
+                <select id="presenter-mic" required>
+                  <option value="">Select the presenter microphone</option>
                 </select>
               </label>
               <label class="scheduler-toggle">
@@ -149,19 +212,6 @@
                 <span>Enable automatic microphone ducking for USB or analog audio</span>
               </label>
             </div>
-            <fieldset class="codec-settings">
-              <legend>Primary Codec</legend>
-              <div class="configuration-fields">
-                <label>
-                  <span>Hostname or IP address</span>
-                  <input id="codec-host" type="text" placeholder="codec.example.com" spellcheck="false" autocapitalize="none" required>
-                </label>
-                <label>
-                  <span>Expected serial number</span>
-                  <input id="codec-serial" type="text" placeholder="Serial from the device or inventory" spellcheck="false" autocapitalize="characters" required>
-                </label>
-              </div>
-            </fieldset>
             <div id="node-settings"></div>
           </form>
 
@@ -183,14 +233,14 @@
 
         <div class="page-actions">
           <button type="button" data-back>Back</button>
-          <button type="submit" class="primary" form="room-configuration">Continue to connect</button>
+          <button id="continue-to-review" type="submit" class="primary" form="room-configuration" hidden>Continue to review</button>
         </div>
       </section>
 
       <section class="installer-page" data-page="deployment" aria-labelledby="deployment-heading" hidden>
         <div class="page-heading">
-          <h1 id="deployment-heading" tabindex="-1">Connect and deploy</h1>
-          <p>Connect to the Primary Codec and review the room, selected release, and deployment checks.</p>
+          <h1 id="deployment-heading" tabindex="-1">Review and deploy</h1>
+          <p>Review the verified Primary Codec, room settings, and selected release before deployment.</p>
         </div>
 
         <div class="workspace deployment-workspace">
@@ -198,36 +248,11 @@
             <div class="panel-heading">
               <div>
                 <h2 id="codec-heading">Primary Codec</h2>
-                <p>Sign in to verify the configured codec and read its settings.</p>
+                <p id="review-connection-status" role="status" aria-live="polite"></p>
               </div>
             </div>
             <dl id="primary-connection-target" class="review-list"></dl>
-            <form id="codec-form" autocomplete="off">
-              <div class="credential-fields">
-                <label>
-                  <span>Administrator username</span>
-                  <input id="codec-user" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" required>
-                </label>
-                <label>
-                  <span>Password</span>
-                  <input id="codec-password" type="password" autocomplete="off" required>
-                </label>
-              </div>
-              <div class="actions">
-                <button id="connect" class="primary" type="submit">Connect</button>
-                <button id="disconnect" type="button" hidden>Disconnect</button>
-                <button id="edit-primary" class="link-button" type="button">Edit codec details</button>
-                <button id="certificate" class="link-button" type="button">Open codec Web UI</button>
-              </div>
-              <p id="codec-status" class="status" role="status" aria-live="polite" hidden></p>
-            </form>
-            <div id="codec-details" hidden>
-              <dl id="codec-observations" class="review-list"></dl>
-              <details>
-                <summary>Installed macros</summary>
-                <div id="codec-macros"></div>
-              </details>
-            </div>
+            <button id="review-primary" type="button">Return to Primary Codec</button>
           </section>
 
           <section class="panel" aria-labelledby="deployment-review-heading">

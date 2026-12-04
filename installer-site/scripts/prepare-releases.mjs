@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createCatalog, packageFixtures, packagePublishedReleases } from './release-catalog.mjs';
@@ -22,6 +22,9 @@ try {
     for (const [name, bytes] of assets) await writeFile(join(directory, name), bytes);
   }
   await writeFile(join(releases, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
+  const content = join(staging, 'content');
+  await mkdir(content);
+  await copyFile(new URL('../../README.md', import.meta.url), join(content, 'README.md'));
   await rm(generated, { recursive: true, force: true });
   await rename(staging, generated);
 } finally {

@@ -1,6 +1,6 @@
-# Divisible Workspace Installer
+# Divisible Workspace Blueprint Installer
 
-The web app introduces the Blueprint, checks prerequisites, collects room settings and a release choice, and provides a read-only Primary Codec connection. The on-device Setup Wizard remains an independent installation path.
+The web app includes the repository README, records prerequisite certifications, verifies the Primary Codec over a read-only connection, and then presents room settings and release selection. The on-device Setup Wizard remains an independent installation path.
 
 ## Run locally
 
