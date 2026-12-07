@@ -1,5 +1,5 @@
 const scopes = ['spark-admin:devices_read', 'spark-admin:devices_write', 'spark:xapi_commands'];
-const redirects = ['http://localhost:5180/', 'https://bomcgoni.github.io/DivisibleWorkspaceBlueprint/'];
+const redirectUri = 'http://localhost:5180/';
 const maxLifetime = 3 * 60 * 60 * 1000;
 const storageKey = 'divisible-workspace-blueprint-webex-session';
 const callbackType = 'blueprint-webex-callback';
@@ -12,7 +12,7 @@ function openCallbackChannel(state) {
 
 export function receiveWebexCallback() {
   const url = new URL(location.href);
-  if (!redirects.includes(url.origin + url.pathname)) return false;
+  if (url.origin + url.pathname !== redirectUri) return false;
   const fragment = new URLSearchParams(url.hash.slice(1));
   const values = fragment.has('access_token') || fragment.has('error') ? fragment : url.searchParams;
   if (values !== fragment && (!values.has('state') || !values.has('error'))) return false;
@@ -62,7 +62,7 @@ function saveSession(session) {
 export function createWebexSession(clientId, onEnd) {
   clientId = clientId?.trim();
   const redirect = new URL(location.pathname, location.origin);
-  const configured = Boolean(clientId && redirects.includes(redirect.href));
+  const configured = Boolean(clientId && redirect.href === redirectUri);
   const expiryMessage = 'Webex Sign-In expired. Sign in again.';
   let session = configured ? savedSession(clientId) : undefined;
   let expiryTimer;

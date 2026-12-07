@@ -29,15 +29,13 @@ The progress rail shows your current step. Use **Continue** to advance. To chang
 
 ## Configure Webex Sign-In
 
-Register a Webex integration named **Divisible Workspace Blueprint Installer** with these scopes.
+Register a temporary Webex integration named **Divisible Workspace Blueprint Installer (Local Test)** with these scopes.
 
 - `spark-admin:devices_read` for device inventory and details.
 - `spark-admin:devices_write` for applying the `dws` tag when requested.
 - `spark:xapi_commands` for checking local administrator accounts and creating them when requested.
 
-Register the exact redirect URIs `http://localhost:5180/` and `https://bomcgoni.github.io/DivisibleWorkspaceBlueprint/`, including both trailing slashes. The installer uses the Client ID for the Webex implicit flow. The token persists across reloads of the installer tab in `sessionStorage`. It expires after up to three hours or when Webex expires it, whichever is sooner. Signing out, starting over, finishing, or choosing Local Workflow clears the Cloud Workflow session.
-
-For GitHub Actions, set the integration's Client ID as the repository Actions secret `WEBEX_CLIENT_ID`. The **Build installer preview** workflow passes it to Vite as `VITE_WEBEX_CLIENT_ID` and uploads the build as the `installer-preview` artifact. Vite includes the public Client ID in the browser bundle. Store the value in GitHub settings and keep it out of committed source.
+Register `http://localhost:5180/` as the exact redirect URI, including the trailing slash. The installer uses the Client ID for the Webex implicit flow. The token persists across reloads of the installer tab in `sessionStorage`. It expires after up to three hours or when Webex expires it, whichever is sooner. Signing out, starting over, finishing, or choosing Local Workflow clears the Cloud Workflow session.
 
 For localhost, copy `.env.local.example` to the Git-ignored `.env.local` and set `VITE_WEBEX_CLIENT_ID` there. Restart `npm run dev` or `npm run dev:releases`, open `http://localhost:5180/`, and choose Cloud Workflow. Webex blocks direct browser API calls from localhost, so the dev server forwards the installer's supported device API requests.
 
@@ -62,8 +60,8 @@ Each compatible stable release attaches `release-manifest.json` and the four nam
 
 The installer offers up to five compatible stable releases from 0.10 onward, newest by publication date. **Explore older releases** opens GitHub in a new tab and keeps the current selection. The official `DevicesCoe/DivisibleWorkspaceBlueprint` releases 0.10.3, 0.10.2, and 0.10.1 use their published, commit-pinned macro files with a generated manifest and pre-recorded SHA-256 digests. The 0.9.x series uses the legacy `DWS_AZM_Lib.js` audio module and requires a different installer payload. Other releases need the attached manifest and assets. A supported release with incomplete or altered assets fails packaging.
 
-## GitHub Pages preview
+## GitHub Pages build
 
-Run `npm run build:pages` to build the read-only GitHub Pages preview with the official stable release catalog. The output in `dist/` includes `.nojekyll` and is ready to publish at the root of a dedicated `gh-pages` branch. In the publishing repository’s Pages settings, select **Deploy from a branch**, then **gh-pages** and **/(root)**. The application, release catalog and installer assets load from the published site’s own origin.
+Run `npm run build:pages` to package the read-only Pages build with the official stable release catalog. The manual **Build installer preview** workflow runs the same build and uploads `installer-preview` as an artifact. It can pass the repository Actions secret `WEBEX_CLIENT_ID` to Vite as `VITE_WEBEX_CLIENT_ID` at build time.
 
-After publication, verify the default release and an older release from the public URL, then check read-only access to a lab Primary Codec from that origin. Before enabling public deployment, verify both room layouts on lab hardware, including Node 2 recovery for Three Way and the observed Split and post-install checks. Use a standard publisher-configured build on a secure lab origin to exercise deployment.
+Testing takes place on localhost. The Pages integration will go through a future pull request to the main repository. Configure its hosted Webex redirect and integration when the publish destination is confirmed. Creating a Pages deployment workflow requires explicit approval.
