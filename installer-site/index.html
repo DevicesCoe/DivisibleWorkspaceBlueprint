@@ -15,6 +15,13 @@
         <img class="room-mark" src="./src/site-icon.png" width="22" height="22" alt="">
         <span>Divisible Workspace Blueprint</span>
       </header>
+      <nav id="home-step" class="installation-steps workflow-rail" aria-label="Installation progress">
+        <ol class="workflow-track">
+          <li class="workflow-rail-step" aria-current="step">
+            <span class="workflow-step-row"><span class="workflow-step-marker" aria-hidden="true">•</span><span>Home</span></span>
+          </li>
+        </ol>
+      </nav>
       <nav id="preview-steps" class="installation-steps" aria-label="Installation progress" hidden>
         <ol>
           <li aria-current="step">
@@ -333,6 +340,7 @@
         <div id="home-actions" class="page-actions home-actions">
           <button id="start-installation" type="button" class="primary">Start installation</button>
         </div>
+        <div id="workflow-actions" class="page-actions workflow-actions" hidden></div>
         <footer class="site-footer">
           <span>© <span id="footer-year">2026</span> Cisco Systems Inc || Created by the COE Team · Installer version <span id="footer-version"></span></span>
           <span>

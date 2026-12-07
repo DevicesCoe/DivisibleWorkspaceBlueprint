@@ -1,3 +1,5 @@
+import ciscoLogo from './assets/cisco-logo.png';
+import teamsLogo from './assets/microsoft-teams.svg';
 import { checkMacroCapacity } from './capacity.js';
 import { inspectCatalyst, persistCatalyst } from './catalyst.js';
 import { applyCodecCorrections, codecReady, inspectCodec } from './codec-validation.js';
@@ -11,6 +13,7 @@ import { inspectAccounts, provisionAccounts } from './webex/accounts.js';
 import { createWebexApi, hasBlueprintTag } from './webex/api.js';
 import { createWebexSession } from './webex/oauth.js';
 
+const svgNamespace = 'http://www.w3.org/2000/svg';
 const homeStage = -2;
 const choiceStage = -1;
 const architectureStage = 0;
@@ -64,6 +67,62 @@ function input(type = 'text', value = '') {
   return node;
 }
 
+function svgNode(tag, attributes) {
+  const node = document.createElementNS(svgNamespace, tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+}
+
+function roomDiagram(roomCount) {
+  const diagram = svgNode('svg', { viewBox: '0 0 98 52', class: 'architecture-room-diagram', 'aria-hidden': 'true' });
+  diagram.append(svgNode('rect', { x: 2.5, y: 2.5, width: 93, height: 47, rx: 4 }));
+  for (let room = 1; room < roomCount; room += 1) {
+    const x = 2.5 + 93 * room / roomCount;
+    diagram.append(svgNode('line', { x1: x, x2: x, y1: 3, y2: 49 }));
+  }
+  return diagram;
+}
+
+function platformLogo(source) {
+  const image = el('img', '', 'architecture-platform-logo');
+  image.src = source;
+  image.alt = '';
+  return image;
+}
+
+function architectureGroup(title, name, options, selected, { cards = false, onChange } = {}) {
+  const group = el('fieldset', '', 'architecture-group');
+  const choices = el('div', '', cards ? 'architecture-cards' : 'architecture-segments');
+  group.append(el('legend', title), choices);
+  for (const { value, name: optionName, badge, description, visual, disabled = false } of options) {
+    const radio = input('radio', value);
+    radio.name = name;
+    radio.id = name + '-' + value;
+    radio.checked = selected === value;
+    radio.disabled = disabled;
+    radio.className = 'sr-only';
+    if (onChange) radio.addEventListener('change', () => { if (radio.checked) onChange(value); });
+    const option = el('label', '', 'architecture-option');
+    const content = el('span', '', 'architecture-option-content');
+    const optionTitle = el('span', optionName, 'architecture-option-title');
+    optionTitle.id = radio.id + '-title';
+    if (badge) optionTitle.append(el('span', ' ' + badge, 'architecture-option-badge'));
+    radio.setAttribute('aria-labelledby', optionTitle.id);
+    content.append(optionTitle);
+    if (description) {
+      const detail = el('span', description, 'architecture-option-description');
+      detail.id = radio.id + '-description';
+      radio.setAttribute('aria-describedby', detail.id);
+      content.append(detail);
+    }
+    option.append(radio);
+    if (visual) option.append(visual);
+    option.append(content);
+    choices.append(option);
+  }
+  return group;
+}
+
 function link(text, url) {
   const node = el('a', text);
   node.href = url;
@@ -94,7 +153,7 @@ function credentialFields(container, labelText, defaultUsername = '') {
   };
 }
 
-export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, onExit }) {
+export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesPreview, onExit }) {
   let active = false;
   let stage = architectureStage;
   let mode;
@@ -226,12 +285,14 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     stage = architectureStage;
     root.hidden = true;
     rail.hidden = true;
+    actions.hidden = true;
     root.replaceChildren();
     rail.replaceChildren();
+    actions.replaceChildren();
   }
 
-  function button(text, action, { disabled = false, primary = false } = {}) {
-    const node = el('button', text, primary ? 'primary' : '');
+  function button(text, action, { disabled = false, primary = false, danger = false } = {}) {
+    const node = el('button', text, danger ? 'restart-button' : (primary ? 'primary' : ''));
     node.type = 'button';
     node.disabled = disabled || Boolean(busy);
     node.addEventListener('click', action);
@@ -293,18 +354,15 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       return;
     }
     confirmAction('Restart this installation?', [
-      'Your Room Architecture, Workflow, Device Scope, and verification progress will be cleared.',
+      'You’ll return to Home. Your room choices, device selections, and verification progress will be cleared.',
       'The installer will close any Codec connections and clear sign-in information from this session.',
       'Changes already applied to Codecs or the Catalyst switch will stay in place.',
     ], () => {
-      resetRoute();
-      room = defaultRoom();
       release = undefined;
       releaseTag = catalog?.releases[0]?.tag ?? '';
-      showStage(architectureStage);
-      if (!catalog) loadCatalog();
-      else if (releaseTag) verifyArchitectureRelease();
-    }, { cancelLabel: 'Keep going', confirmLabel: 'Restart installation' });
+      end();
+      onExit();
+    }, { cancelLabel: 'Keep going', confirmLabel: 'Restart installation', danger: true });
   }
 
   function completion() {
@@ -345,19 +403,17 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       card.lastChild.setAttribute('aria-hidden', 'true');
       cards.append(card);
     }
-    const actions = el('div', '', 'page-actions');
-    actions.append(button('Restart installation', restartInstallation));
-    root.append(cards, actions);
+    root.append(cards);
   }
 
-  function confirmAction(title, lines, action, { cancelLabel = 'Cancel', confirmLabel = 'Confirm' } = {}) {
+  function confirmAction(title, lines, action, { cancelLabel = 'Cancel', confirmLabel = 'Confirm', danger = false } = {}) {
     const dialog = el('dialog', '', 'workflow-dialog');
     const form = el('form');
     form.method = 'dialog';
     const heading = el('h2', title);
     const actions = el('div', '', 'page-actions');
     for (const [value, text] of [['cancel', cancelLabel], ['confirm', confirmLabel]]) {
-      const control = el('button', text, value === 'confirm' ? 'primary' : '');
+      const control = el('button', text, value === 'confirm' ? (danger ? 'restart-confirm' : 'primary') : '');
       control.value = value;
       control.autofocus = value === 'cancel';
       actions.append(control);
@@ -377,38 +433,65 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   }
 
   function architecture(panel) {
-    const fields = el('div', '', 'configuration-fields');
-    const choice = select([
-      ['', 'Select a verified release'],
-      ...(catalog?.releases ?? []).map(({ tag }, i) => [tag, tag + (i === 0 ? ' · Latest' : '')]),
-    ], releaseTag);
-    const rooms = select([['two-way', 'Two rooms'], ['three-way', 'Three rooms']], room.topology);
+    const releases = (catalog?.releases ?? []).map(({ tag }, index) => ({
+      value: tag, name: tag, badge: index === 0 ? 'Latest' : '',
+    }));
+    const releaseGroup = architectureGroup('Blueprint version', 'blueprint-version', releases, releaseTag, {
+      onChange: async (tag) => {
+        clearScope();
+        releaseTag = tag;
+        release = undefined;
+        await verifyArchitectureRelease();
+        if (active && stage === architectureStage && releaseTag === tag) {
+          document.getElementById('blueprint-version-' + tag)?.focus({ preventScroll: true });
+        }
+      },
+    });
+    panel.classList.add('workflow-architecture');
+    panel.append(releaseGroup);
+    const releaseActions = el('div', '', 'architecture-release-actions');
+    releaseActions.append(button('Explore older releases', () => {
+      window.open('https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/releases', '_blank', 'noopener,noreferrer');
+    }));
+    if (release) releaseActions.append(el('p', 'Release ' + release.tag + ' assets verified.', 'architecture-release-status'));
+    if (!catalog && !busy) releaseActions.append(button('Load release catalog', loadCatalog));
+    else if (releaseTag && !release && !busy) releaseActions.append(button('Retry release verification', verifyArchitectureRelease));
+    panel.append(releaseActions);
+
+    panel.append(architectureGroup('Number of rooms', 'room-count', [
+      { value: 'two-way', name: 'Two rooms', visual: roomDiagram(2) },
+      { value: 'three-way', name: 'Three rooms', visual: roomDiagram(3) },
+    ], room.topology, {
+      cards: true,
+      onChange: (topology) => {
+        room.topology = topology;
+        if (!supportedSwitches(topology).some(([model]) => model === room.switchModel)) room.switchModel = '';
+        clearScope();
+        render();
+        document.getElementById('room-count-' + topology)?.focus({ preventScroll: true });
+      },
+    }));
+    panel.append(el('p', 'Device Scope: one Primary Codec and ' + (count() === 3 ? 'two Node Codecs.' : 'one Node Codec.'), 'architecture-scope'));
+
+    panel.append(architectureGroup('Software Experience', 'software-experience', [
+      {
+        value: 'cisco', name: 'Cisco Rooms', visual: platformLogo(ciscoLogo),
+        description: 'Cisco’s native meeting and room controls on RoomOS.',
+      },
+      {
+        value: 'mtr', name: 'Microsoft Teams Rooms', badge: 'Future', visual: platformLogo(teamsLogo),
+        description: 'MTR on Cisco RoomOS.', disabled: true,
+      },
+    ], room.experience, { cards: true }));
+
+    const hardware = el('div', '', 'architecture-hardware');
     const switchModel = select([['', 'Select the Catalyst model'], ...supportedSwitches(room.topology)], room.switchModel);
-    const experience = select([['cisco', 'Cisco Rooms'], ['mtr', 'Microsoft Teams Rooms · Future', true]], room.experience);
     const scheduler = input('checkbox');
     scheduler.checked = room.schedulerPanels;
-    fields.append(label('Blueprint release', choice), label('Number of rooms', rooms), label('Catalyst switch', switchModel),
-      label('Software Experience', experience));
     const booking = label('This installation includes a Booking Navigator', scheduler);
     booking.className = 'scheduler-toggle';
-    panel.append(fields, booking, el('p', 'Device Scope: one Primary Codec and ' + (count() === 3 ? 'two Node Codecs.' : 'one Node Codec.')));
-    panel.append(link('Explore older releases', 'https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/releases'));
-    if (release) panel.append(el('p', 'Release ' + release.tag + ' assets verified.', 'status'));
-    if (!catalog) panel.append(button('Load release catalog', loadCatalog));
-    else if (releaseTag && !release) panel.append(button('Retry release verification', verifyArchitectureRelease));
-    choice.addEventListener('change', () => {
-      clearScope();
-      releaseTag = choice.value;
-      release = undefined;
-      if (releaseTag) verifyArchitectureRelease();
-      else render();
-    });
-    rooms.addEventListener('change', () => {
-      room.topology = rooms.value;
-      if (!supportedSwitches(room.topology).some(([model]) => model === room.switchModel)) room.switchModel = '';
-      clearScope();
-      render();
-    });
+    hardware.append(label('Catalyst switch', switchModel), booking);
+    panel.append(hardware);
     switchModel.addEventListener('change', () => {
       room.switchModel = switchModel.value;
       clearScope();
@@ -428,7 +511,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   }
 
   function verifyArchitectureRelease() {
-    void run('Verifying release assets…', async (signal) => {
+    return run('Verifying release assets…', async (signal) => {
       release = await verifySelected(signal);
       notice = '';
     });
@@ -1090,13 +1173,8 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   const renderStage = [architecture, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
 
   function cloudIcon() {
-    const ns = 'http://www.w3.org/2000/svg';
-    const icon = document.createElementNS(ns, 'svg');
-    icon.setAttribute('viewBox', '0 0 24 24');
-    icon.setAttribute('class', 'workflow-cloud-icon');
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', 'M6.5 18a4.5 4.5 0 0 1-.45-8.98 6 6 0 0 1 11.53-1.43A5.25 5.25 0 0 1 18.25 18z');
-    icon.append(path);
+    const icon = svgNode('svg', { viewBox: '0 0 24 24', class: 'workflow-cloud-icon' });
+    icon.append(svgNode('path', { d: 'M6.5 18a4.5 4.5 0 0 1-.45-8.98 6 6 0 0 1 11.53-1.43A5.25 5.25 0 0 1 18.25 18z' }));
     return icon;
   }
 
@@ -1107,9 +1185,8 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     if (completed) item.classList.add('step-complete');
 
     const row = el('span', '', 'workflow-step-row');
-    const marker = el('span', cloud ? '' : (completed ? '✓' : '•'), 'workflow-step-marker');
+    const marker = cloud ? cloudIcon() : el('span', completed ? '✓' : '•', 'workflow-step-marker');
     marker.setAttribute('aria-hidden', 'true');
-    if (cloud) marker.append(cloudIcon());
     row.append(marker, el('span', name));
     if (completed || !onPath) row.append(el('span', completed ? ' Complete' : ' Not on this workflow', 'sr-only'));
     item.append(row);
@@ -1154,6 +1231,21 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     rail.replaceChildren(steps);
   }
 
+  function renderActions(done) {
+    const restart = button('Restart installation', restartInstallation, { danger: true });
+    actions.replaceChildren(restart);
+    if (stage === choiceStage) return;
+    const next = nextStage();
+    if (next !== undefined) {
+      actions.append(button('Continue', advance, { primary: true, disabled: !canVisit(next, done) }));
+    } else if (done[stage]) {
+      actions.append(button('Finish and return Home', () => {
+        end();
+        onExit();
+      }, { primary: true }));
+    }
+  }
+
   function render(focus = false) {
     if (!active) return;
     const done = completion();
@@ -1165,6 +1257,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     header.append(heading);
     root.append(header);
     renderRail(done);
+    renderActions(done);
     if (stage === choiceStage) {
       workflowChoice();
       if (focus) heading.focus();
@@ -1178,18 +1271,6 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     message.setAttribute('role', 'status');
     message.dataset.state = failed ? 'failed' : '';
     panel.append(message);
-    const actions = el('div', '', 'page-actions');
-    const next = nextStage();
-    actions.append(button('Restart installation', restartInstallation));
-    if (next !== undefined) {
-      actions.append(button('Continue', advance, { primary: true, disabled: !canVisit(next, done) }));
-    } else if (done[stage]) {
-      actions.append(button('Finish and return Home', () => {
-        end();
-        onExit();
-      }, { primary: true }));
-    }
-    panel.append(actions);
     if (busy) for (const element of panel.querySelectorAll('input, select, button')) element.disabled = true;
     root.append(panel);
     if (focus) heading.focus();
@@ -1201,6 +1282,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     room = defaultRoom();
     root.hidden = false;
     rail.hidden = false;
+    actions.hidden = false;
     render(true);
     if (!catalog) loadCatalog();
     else if (!release && releaseTag) verifyArchitectureRelease();

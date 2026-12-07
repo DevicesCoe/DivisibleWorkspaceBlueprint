@@ -66,6 +66,7 @@ function showPage(name) {
   if (index < 0) return;
   currentPage = name;
   byId('preview-steps').hidden = name === 'home';
+  byId('home-step').hidden = name !== 'home';
   for (const [position, page] of pages.entries()) {
     page.hidden = position !== index;
   }
@@ -947,13 +948,15 @@ releaseSelector.addEventListener('change', () => {
 });
 
 const workflow = mountWorkflow({
-  root: byId('installer-workflow'), rail: byId('workflow-steps'), catalogUrl, connect, pagesPreview,
+  root: byId('installer-workflow'), rail: byId('workflow-steps'), actions: byId('workflow-actions'),
+  catalogUrl, connect, pagesPreview,
   onExit: () => showPage('home'),
 });
 byId('start-installation').addEventListener('click', () => {
   clearConnection('', '');
   for (const page of pages) page.hidden = true;
   byId('home-actions').hidden = true;
+  byId('home-step').hidden = true;
   byId('preview-steps').hidden = true;
   window.scrollTo(0, 0);
   workflow.start();

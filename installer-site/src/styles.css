@@ -9,6 +9,8 @@
   --muted: var(--base-text-medium-default);
   --accent: var(--interact-bg-default);
   --accent-active: var(--interact-bg-hover);
+  --restart-color: #a01d26;
+  --restart-hover: #ffe8e9;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -321,7 +323,7 @@ h2 { font-size: 21px; font-weight: 670; letter-spacing: -.02em; }
 
 label { display: grid; gap: 6px; color: var(--base-text-default); font-size: 14px; font-weight: 600; }
 
-input:not([type="checkbox"]), select {
+input:not([type="checkbox"], [type="radio"]), select {
   width: 100%;
   min-height: 42px;
   padding: 8px 10px;
@@ -477,14 +479,28 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
   flex: 0 0 auto;
 }
 
-.page-bottom:has(.home-actions:not([hidden])) {
+.page-bottom:has(:is(.home-actions, .workflow-actions):not([hidden])) {
   position: sticky;
   bottom: 0;
   z-index: 1;
   background: var(--base-bg-default);
 }
 
-.page-bottom:has(.home-actions:not([hidden])) .site-footer { margin-top: 0; }
+.page-bottom:has(:is(.home-actions, .workflow-actions):not([hidden])) .site-footer { margin-top: 0; }
+
+html:has(.workflow-actions:not([hidden])) { scroll-padding-bottom: 130px; }
+
+.workflow-actions {
+  margin-top: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  background: var(--base-bg-default);
+}
+
+button.restart-button { border-color: var(--restart-color); color: var(--restart-color); }
+button.restart-button:not(:disabled):hover { background: var(--restart-hover); }
+button.restart-confirm { border-color: var(--restart-color); background: var(--restart-color); color: white; }
+button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 
 @media (min-width: 1180px) and (min-height: 820px) {
   .installer-shell:has(.home-page:not([hidden])) {
@@ -591,7 +607,7 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 .workflow-rail .workflow-step-marker { position: relative; background: var(--base-bg-strong-active); }
 
 .workflow-rail .workflow-fork {
-  --left-lane: 10px;
+  --left-lane: 14px;
   --right-lane: 24px;
   position: relative;
   margin: 4px 0 4px 22px;
@@ -666,7 +682,7 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 .workflow-lane-label {
   position: relative;
   display: table;
-  margin: 4px 0 4px 16px;
+  margin: 4px 0 4px 20px;
   padding: 2px 4px;
   background: var(--base-bg-strong-active);
   font-weight: 650;
@@ -698,7 +714,7 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 .workflow-rail .workflow-lane [aria-current="step"] { color: var(--base-text-in-default); }
 .workflow-rail .workflow-lane ol { gap: 1px; }
 .workflow-rail .workflow-lane .workflow-step-row {
-  grid-template-columns: 21px minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 1fr);
   min-height: 34px;
   padding: 5px 3px 5px 0;
   gap: 6px;
@@ -706,17 +722,19 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
   line-height: 1.25;
 }
 
-.workflow-rail .workflow-lane .workflow-step-marker { width: 21px; height: 21px; }
-
 .workflow-cloud-icon {
-  width: 14px;
-  height: 14px;
-  fill: none;
+  position: relative;
+  display: block;
+  width: 28px;
+  height: 28px;
+  fill: var(--base-bg-strong-active);
   stroke: currentColor;
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+.workflow-rail .step-complete .workflow-cloud-icon { color: var(--rail-complete-text); }
 
 @media (max-width: 760px) {
   .workflow-rail .workflow-track { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
@@ -727,4 +745,100 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 @media (max-width: 580px) {
   .workflow-choices { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .workflow-choices .workflow-choice { min-height: 124px; padding: 18px; }
+}
+
+.workflow-architecture { gap: 14px; }
+.architecture-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.architecture-group legend { padding: 0; margin-bottom: 8px; font-weight: 650; }
+
+.architecture-segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.architecture-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.architecture-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.architecture-cards .architecture-option {
+  min-height: 76px;
+  padding: 12px 14px;
+  border-color: var(--border);
+  border-radius: 10px;
+  background: var(--base-bg-default);
+}
+
+.architecture-option:not(:has(input:disabled)):hover { border-color: var(--accent); }
+.architecture-option:has(input:checked) { border-color: var(--accent); background: #eaf4fe; }
+.architecture-option:has(input:focus-visible) { outline: 3px solid var(--control-border-strong-focus); }
+.architecture-option:has(input:disabled) { color: var(--muted); cursor: default; }
+
+.architecture-option-content { display: grid; gap: 3px; min-width: 0; }
+.architecture-option-title { font-weight: 650; }
+.architecture-option-description { color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.4; }
+.architecture-option-badge {
+  display: inline-block;
+  margin-inline-start: 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.architecture-room-diagram {
+  flex: 0 0 74px;
+  width: 74px;
+  height: 40px;
+  fill: var(--surface);
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.architecture-option:has(input:checked) .architecture-room-diagram { color: var(--accent-active); }
+
+.architecture-platform-logo {
+  flex: 0 0 62px;
+  width: 62px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.architecture-option:has(input:disabled) .architecture-platform-logo { opacity: .72; }
+
+.architecture-release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: -7px;
+}
+
+.architecture-release-status, .architecture-scope { color: var(--muted); font-size: 14px; }
+.architecture-scope { margin-top: -7px; }
+.architecture-hardware { display: grid; gap: 10px; max-width: 440px; }
+
+@media (max-width: 580px) {
+  .architecture-cards { grid-template-columns: minmax(0, 1fr); }
+  .architecture-cards .architecture-option { min-height: 66px; }
 }
