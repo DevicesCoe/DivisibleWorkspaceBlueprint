@@ -77,16 +77,11 @@ h1, h2, p, dl, ul { margin: 0; }
 }
 
 .room-mark {
-  display: inline-grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
   width: 22px;
-  height: 18px;
+  height: 22px;
   flex: 0 0 22px;
+  color-scheme: dark;
 }
-
-.room-mark span { border: 2px solid currentColor; border-radius: 3px; }
-.room-mark span:last-child { opacity: .65; }
 
 .page-heading {
   padding-block: clamp(25px, 4vw, 44px) 24px;
