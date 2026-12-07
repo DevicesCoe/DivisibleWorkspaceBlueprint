@@ -528,3 +528,8 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 @media (max-width: 400px) {
   .room-details, .configuration-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.workflow-panel { display: grid; gap: 16px; }
+.workflow-panel form, .workflow-panel details { display: grid; gap: 12px; }
+.workflow-panel > button { justify-self: start; }
+.workflow-panel h2 { margin-top: 8px; }

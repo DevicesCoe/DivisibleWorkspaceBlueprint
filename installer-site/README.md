@@ -1,6 +1,6 @@
 # Divisible Workspace Blueprint Installer
 
-The web app includes the repository README, verifies the selected release, records prerequisite certifications, and checks the Primary Codec over a read-only connection before presenting room settings. The on-device Setup Wizard remains an independent installation path.
+The web installer verifies a Blueprint release and guides the installer from Room Architecture through Deployment and Verification. Home includes the repository README and an independent Equipment preview. The on-device Setup Wizard remains available for installations that use the existing Cloud or Premise guides.
 
 ## Run locally
 
@@ -12,26 +12,30 @@ npm run dev
 
 `npm run dev` uses two sample releases for offline work. To browse official releases on localhost, run `npm run dev:releases`. It downloads and verifies the release assets at startup and serves them locally. To preview a packaged fixture build, run `npm run build:fixtures` followed by `npm run preview:fixtures`. Fixture builds go to `dist-fixtures/`.
 
-The default installer address is `http://localhost:5180`. When local developer tools are installed, the bottom-right gear can skip pages or simulate equipment checks and deployment without hardware. Use **Prerequisites** to select the room layout and certify the sample checklist before simulating a deployment. Local tools live in the Git-ignored `.local/` directory.
+The default installer address is `http://localhost:5180`. When local developer tools are installed, the bottom-right gear can skip pages or simulate equipment checks and deployment without hardware. Open **Equipment preview** to select the room layout and certify the sample checklist before simulating a deployment. Local tools live in the Git-ignored `.local/` directory.
 
-## Prepare the room
+## Installer workflow
 
-Select and verify the release on **Prerequisites** before certifying the checklist or signing in to a codec. For the built-in official releases, the installation guides, hardware references, and switch files link to the selected release’s source revision. Use the wiring diagram for the chosen topology and provision the Catalyst from the matching `ciscortr.cfg`. Save its running configuration to startup config. Review the checklist again when changing releases.
+1. **Room Architecture.** Select a verified release, Two or Three rooms, and the Catalyst model. Current releases use Cisco Rooms and require RoomOS 11.31 or newer. The Microsoft Teams Rooms option is marked Future while its release and minimum RoomOS version are pending.
+2. **Webex Sign-In and Device Scope.** Fetch the inventory from Control Hub and assign one Primary Codec and one Node Codec per additional room. Each Codec must be online, reachable from the browser, and available for xAPI. Give the browser up to three hours of Webex access, subject to the provider expiry. The installer clears the Webex token and disconnects the local sessions when you return Home.
+3. **Local administrator accounts and Local Sign-In.** Read each Codec's account list through Webex. If creation is unavailable in Webex xAPI, use Users in the Codec Web UI, then check the account list again. RoomOS can require the acting administrator's own passphrase when creating another administrator. Open the installer from a computer on the management network, trust each Codec HTTPS certificate in its Web UI, and allow browser local network access if prompted. The installer verifies the serial and local administrator access on each selected Codec. The current Blueprint runtime still needs one common Node administrator account for the room macros, including when the installer signs in to each Codec with distinct credentials.
+4. **Component Confirmation and Codec Validation.** Inspect the installed hardware, wiring, switch USB preparation, and any Booking Navigators. Read the observed baseline and review any available corrections before approving them. The installer compares the chosen Codec models with the local readings.
+5. **Switch Configuration.** Install the matching `ciscortr.cfg` from USB. The Primary Codec checks the Catalyst model, IOS XE version, management VLAN interface and room access port layout through RESTCONF. The switch certificate must be trusted by the Primary Codec and valid for `169.254.1.254`. Confirm the startup configuration save and let the installer recheck the switch. The existing Blueprint macro baseline still includes RoomOS `HttpClient AllowInsecureHTTPS` for the runtime assets; the installer's Catalyst validation and save requests explicitly require certificate validation.
+6. **Deployment and Verification.** Review the settings, macros and projected capacity for every Codec. Capacity uses all macro source returned by RoomOS, with planned files replacing existing matching files. The installer counts UTF-8 bytes against 2 MiB and checks the 10 active macro limit. Confirm the deployment while the rooms are idle. With the Primary Room Navigator, exercise each listed Combine scenario and its following Split, then verify each resulting state in the installer. Keep the room out of service until all Codecs report final Split and complete the applicable Presenter Track and on-site AV checks in the installation guide.
 
-- **Cloud or Hybrid**. Create the Control Hub baseline template, register the codecs in their workspaces, then apply the template and create the local Node administrator account on each Node.
-- **Premise**. Register the codecs with the deployment’s call-control system. Create the local administrator account on each Node and apply the baseline settings from the codec Web UI.
+If a write or readback fails, use the per-Codec progress to identify the affected step, then inspect the device Web UI before retrying. Acknowledged changes may remain. Verify a new plan before repeating deployment. If the room state test fails, use the recovery action to request Split on the Primary Room Navigator, confirm there if prompted, and check every Codec before restarting the test.
 
-Review each prerequisite and select its certification after completing the work or checking it on site. Continue and confirm that the certifications are accurate. If the Primary Codec cannot read switch status, the installer uses the switch certification already supplied. A detected failure requires correction before deployment.
+**Equipment preview** keeps the independent read-only checklist and device inspection flow for Cloud, Hybrid and Premise installations. The localhost developer gear can simulate these readings and a deployment with sample releases.
 
-Open the installer from a computer that can reach every codec. The codec Web UI links open each device’s HTTPS page so you can verify its identity and establish certificate trust. Allow local-network access if the browser prompts. Enter the expected serial number and local administrator credentials. Disconnect closes the Primary session and clears sign-in credentials from the installer.
+## Configure Webex Sign-In
 
-## Review, deploy and recover
+Register a Webex integration with `spark-admin:devices_read`, `spark-admin:devices_write` and `spark:xapi_commands`. Register each exact installer URL, including the trailing slash when present. Webex requires the integration secret during the Authorization Code with PKCE exchange. The static site only needs these public build values:
 
-**Verify and review** checks the Node identities and reads Catalyst IOS XE status through the Primary Codec. Review existing macros, the selected release and the proposed settings and macro changes per codec. Generated previews redact Node and switch credentials and the Advanced Settings PIN.
+- `VITE_WEBEX_CLIENT_ID`, the integration's public client ID.
+- `VITE_WEBEX_REDIRECT_URIS`, a comma separated list of exact installer redirect URLs.
+- `VITE_WEBEX_TOKEN_BROKER`, the HTTPS endpoint of the code exchange service.
 
-In a deployment-enabled build, verify that every room is idle, confirm **Deploy**, and keep the installer open. The installer rechecks the release, endpoints and required settings, reads back staged files, and then verifies Split on each codec after restarting its macro runtime. An active Setup Wizard or an existing combined room requires attention in the codec UI first. The on-device Setup Wizard remains a separate installation option. Use its installation guide and prerequisites when choosing that path.
-
-If a deployment stops, use **Last deployment attempt** to identify the affected codec and stage. Inspect the relevant codec Web UI, correct the reported condition and return to **Configuration** to verify the equipment again before retrying. Already acknowledged changes may remain on the codecs. Keep the room out of service until every codec reports Split and the applicable post-install checks pass. Configure Presenter Track on the Primary Codec for presenter-based camera automation and verify the room’s controls and AV behavior against the installation guide.
+The reference exchange service is `server/webex-token.mjs`. Set `WEBEX_CLIENT_ID`, `WEBEX_CLIENT_SECRET` and `WEBEX_REDIRECT_URIS` in the service's private environment and run it behind an HTTPS reverse proxy at `/webex/token`. It binds to loopback and accepts only the configured installer origins and redirect URLs. Configure the proxy's request limits and keep authorization codes, verifiers and token responses out of request logging. The service returns only the access token and capped lifetime. Without an exchange service and registered integration, Webex Sign-In stays unavailable and Equipment preview remains usable.
 
 ## Build from published releases
 

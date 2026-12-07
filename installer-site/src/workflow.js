@@ -1,0 +1,999 @@
+import { checkMacroCapacity } from './capacity.js';
+import { inspectCatalyst, persistCatalyst } from './catalyst.js';
+import { applyCodecCorrections, codecReady, inspectCodec } from './codec-validation.js';
+import { codecModel, normalizeSerial, openCodecSession } from './device.js';
+import { deployRoom } from './deploy.js';
+import { observeRoomState, roomStateScenarios } from './deployment-evidence.js';
+import { roomPlan } from './plan.js';
+import { installationGuide, prerequisites, supportedSwitches } from './prerequisites.js';
+import { fetchCatalog, verifyRelease } from './releases.js';
+import { inspectAccounts, provisionAccounts } from './webex/accounts.js';
+import { createWebexApi, hasBlueprintTag } from './webex/api.js';
+import { createWebexSession } from './webex/oauth.js';
+
+const stageNames = [
+  'Room Architecture', 'Webex Sign-In', 'Local administrator accounts', 'Local Sign-In',
+  'Component Confirmation', 'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
+];
+const models = ['Codec EQ', 'Codec Pro', 'Codec Pro G2'];
+const role = (i) => i ? 'Node ' + i : 'Primary Codec';
+const el = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+
+function label(text, field) {
+  const node = el('label');
+  node.append(el('span', text), field);
+  return node;
+}
+
+function select(options, value) {
+  const node = el('select');
+  for (const option of options) {
+    const [id, text, disabled] = Array.isArray(option) ? option : [option, option, false];
+    const item = new Option(text, id);
+    item.disabled = Boolean(disabled);
+    node.append(item);
+  }
+  node.value = value;
+  return node;
+}
+
+function input(type = 'text', value = '') {
+  const node = el('input');
+  node.type = type;
+  node.value = value;
+  node.autocomplete = 'off';
+  node.spellcheck = false;
+  if (type === 'password') node.maxLength = 255;
+  return node;
+}
+
+function link(text, url) {
+  const node = el('a', text);
+  node.href = url;
+  node.target = '_blank';
+  node.rel = 'noopener noreferrer';
+  return node;
+}
+
+function list(items) {
+  const node = el('ul', '', 'discovery-list');
+  node.append(...items.map((item) => el('li', item)));
+  return node;
+}
+
+function credentialFields(container, labelText, defaultUsername = '') {
+  const username = input('text', defaultUsername);
+  const password = input('password');
+  username.maxLength = 127;
+  const group = el('fieldset', '', 'codec-settings');
+  const fields = el('div', '', 'configuration-fields');
+  fields.append(label('Username', username), label('Password', password));
+  group.append(el('legend', labelText), fields);
+  container.append(group);
+  return () => {
+    const result = { username: username.value.trim(), password: password.value };
+    password.value = '';
+    return result;
+  };
+}
+
+export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, onExit }) {
+  let active = false;
+  let stage = 0;
+  let busy;
+  let notice = '';
+  let failed = false;
+  let catalog;
+  let release;
+  let releaseTag = '';
+  let room = { topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: 'cloud' };
+  let inventory;
+  let query = '';
+  let assignments = [];
+  let accounts;
+  let accountMode = 'common';
+  let usernames = [];
+  let accountMessages = [];
+  let sessions = [];
+  let signInResults = [];
+  let modelChoices = [];
+  let confirmations = {};
+  let validations;
+  let switchResult;
+  let switchSaved;
+  let usbInstalled = false;
+  let switchCredentials;
+  let review;
+  let progress = [];
+  let installed = false;
+  let testStep = -1;
+  let results = [];
+
+  const webex = createWebexSession({
+    clientId: import.meta.env.VITE_WEBEX_CLIENT_ID,
+    brokerUrl: import.meta.env.VITE_WEBEX_TOKEN_BROKER,
+    redirects: (import.meta.env.VITE_WEBEX_REDIRECT_URIS ?? '').split(',').map((uri) => uri.trim()),
+  }, (reason) => {
+    if (!active) return;
+    const testWasRunning = stage === 7 && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length;
+    busy?.abort();
+    busy = undefined;
+    clearScope();
+    inventory = undefined;
+    if (stage > 1) stage = 1;
+    notice = reason + (testWasRunning ? ' Use the Primary Room Navigator to return the room to Split.' : '');
+    failed = true;
+    render();
+  });
+  const api = createWebexApi(webex);
+  const count = () => room.topology === 'three-way' ? 3 : 2;
+  const scope = () => assignments.map((id) => inventory?.devices.find((device) => device.id === id));
+  const devices = () => scope().map((device, i) => ({ ...device, model: modelChoices[i] }));
+  const canWrite = () => !pagesPreview && catalog?.fixture === false;
+  const completeScope = () => {
+    const selected = scope();
+    return selected.length === count() && selected.every((device) => device?.selectable) &&
+      ['id', 'serial', 'host'].every((key) => new Set(selected.map((device) => device[key])).size === count());
+  };
+
+  function clearReview() {
+    review = undefined;
+    installed = false;
+    progress = [];
+    testStep = -1;
+    results = [];
+  }
+
+  function clearSwitch() {
+    switchResult = undefined;
+    switchSaved = undefined;
+    switchCredentials = undefined;
+    usbInstalled = false;
+    clearReview();
+  }
+
+  function clearComponents() {
+    modelChoices = [];
+    confirmations = {};
+    validations = undefined;
+    clearSwitch();
+  }
+
+  function disconnect() {
+    sessions.forEach((session) => session?.close());
+    sessions = [];
+    signInResults = [];
+    clearComponents();
+  }
+
+  function resetEvidence() {
+    accounts = undefined;
+    accountMessages = [];
+    usernames = [];
+    accountMode = 'common';
+    disconnect();
+  }
+
+  function clearScope() {
+    assignments = [];
+    resetEvidence();
+  }
+
+  function end() {
+    active = false;
+    busy?.abort();
+    busy = undefined;
+    webex.clear();
+    clearScope();
+    inventory = undefined;
+    query = '';
+    stage = 0;
+    notice = '';
+    root.hidden = true;
+    rail.hidden = true;
+  }
+
+  function button(text, action, { disabled = false, primary = false } = {}) {
+    const node = el('button', text, primary ? 'primary' : '');
+    node.type = 'button';
+    node.disabled = disabled || Boolean(busy);
+    node.addEventListener('click', action);
+    return node;
+  }
+
+  async function run(text, operation) {
+    if (busy || !active) return;
+    const controller = new AbortController();
+    busy = controller;
+    failed = false;
+    notice = text;
+    render(false);
+    try {
+      await operation(controller.signal);
+    } catch (error) {
+      if (busy !== controller) return;
+      notice = error instanceof Error && error.name === 'Error' ? error.message : 'The operation could not be completed. Check the connection and retry.';
+      failed = true;
+    } finally {
+      if (busy === controller) {
+        busy = undefined;
+        render(false);
+      }
+    }
+  }
+
+  function go(index) {
+    if (busy || !active) return;
+    if (stage === 7 && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length) {
+      notice = 'Return the room to Split and verify the state before leaving this test.';
+      failed = true;
+      render();
+      return;
+    }
+    notice = '';
+    failed = false;
+    if (index < 0) {
+      end();
+      onExit();
+    } else {
+      stage = index;
+      render(true);
+    }
+  }
+
+  function completion() {
+    return [
+      Boolean(release && room.switchModel),
+      Boolean(webex.accessToken() && completeScope()),
+      Boolean(accounts?.length === count() && accounts.every(({ ready }) => ready)),
+      Boolean(sessions.length === count() && sessions.every(Boolean)),
+      devices().length === count() && devices().every(({ model }) => models.includes(model)) &&
+        Boolean(confirmations.wiring && confirmations.usb && (!room.schedulerPanels || confirmations.navigator)),
+      Boolean(validations?.length === count() && validations.every(codecReady)),
+      Boolean(switchSaved),
+      testStep >= roomStateScenarios(count() === 3).length && results.every(({ good }) => good),
+    ];
+  }
+
+  function confirmAction(title, lines, action) {
+    const dialog = el('dialog');
+    const form = el('form');
+    form.method = 'dialog';
+    const heading = el('h2', title);
+    const actions = el('div', '', 'page-actions');
+    for (const [value, text] of [['cancel', 'Go back'], ['confirm', 'Confirm']]) {
+      const control = el('button', text, value === 'confirm' ? 'primary' : '');
+      control.value = value;
+      control.autofocus = value === 'cancel';
+      actions.append(control);
+    }
+    form.append(heading, list(lines), actions);
+    dialog.setAttribute('aria-label', title);
+    dialog.append(form);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (active && dialog.returnValue === 'confirm') action();
+    }, { once: true });
+    root.append(dialog);
+    dialog.showModal();
+  }
+
+  function architecture(panel) {
+    const fields = el('div', '', 'configuration-fields');
+    const choice = select([
+      ['', 'Select a verified release'],
+      ...(catalog?.releases ?? []).map(({ tag }, i) => [tag, tag + (i === 0 ? ' · Latest' : '')]),
+    ], releaseTag);
+    const rooms = select([['two-way', 'Two rooms'], ['three-way', 'Three rooms']], room.topology);
+    const switchModel = select([['', 'Select the Catalyst model'], ...supportedSwitches(room.topology)], room.switchModel);
+    const experience = select([['cisco', 'Cisco Rooms'], ['mtr', 'Microsoft Teams Rooms · Future', true]], room.experience);
+    const scheduler = input('checkbox');
+    scheduler.checked = room.schedulerPanels;
+    fields.append(label('Blueprint release', choice), label('Number of rooms', rooms), label('Catalyst switch', switchModel),
+      label('Software Experience', experience));
+    const booking = label('This installation includes a Booking Navigator', scheduler);
+    booking.className = 'scheduler-toggle';
+    panel.append(fields, booking, el('p', 'Device Scope: one Primary Codec and ' + (count() === 3 ? 'two Node Codecs.' : 'one Node Codec.')));
+    panel.append(link('Explore older releases', 'https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/releases'));
+    if (release) panel.append(el('p', 'Release ' + release.tag + ' assets verified.', 'status'));
+    if (!catalog) panel.append(button('Load release catalog', loadCatalog));
+    else if (releaseTag && !release) panel.append(button('Retry release verification', verifyArchitectureRelease));
+    choice.addEventListener('change', () => {
+      clearScope();
+      releaseTag = choice.value;
+      release = undefined;
+      if (releaseTag) verifyArchitectureRelease();
+      else render();
+    });
+    rooms.addEventListener('change', () => {
+      room.topology = rooms.value;
+      if (!supportedSwitches(room.topology).some(([model]) => model === room.switchModel)) room.switchModel = '';
+      clearScope();
+      render();
+    });
+    switchModel.addEventListener('change', () => {
+      room.switchModel = switchModel.value;
+      clearScope();
+      render();
+    });
+    scheduler.addEventListener('change', () => {
+      room.schedulerPanels = scheduler.checked;
+      clearScope();
+      render();
+    });
+  }
+
+  async function verifySelected(signal) {
+    const selection = catalog.releases.find(({ tag }) => tag === releaseTag);
+    if (!selection) throw new Error('Choose a Blueprint release.');
+    return verifyRelease(catalogUrl, selection, { signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) });
+  }
+
+  function verifyArchitectureRelease() {
+    void run('Verifying release assets…', async (signal) => {
+      release = await verifySelected(signal);
+      notice = '';
+    });
+  }
+
+  function loadCatalog() {
+    void run('Loading the release catalog…', async (signal) => {
+      catalog = await fetchCatalog(catalogUrl, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+      releaseTag = catalog.releases[0]?.tag ?? '';
+      if (releaseTag) release = await verifySelected(signal);
+      notice = releaseTag ? '' : 'No compatible releases were packaged for this build.';
+    });
+  }
+
+  function webexStage(panel) {
+    if (!webex.accessToken()) {
+      panel.append(el('p', webex.configured
+        ? 'Sign in to discover the Codecs in Control Hub.' : 'Webex Sign-In is unavailable for this installer address.'));
+      if (webex.configured) panel.append(button('Sign in to Webex', () => void run('Waiting for Webex Sign-In…', async () => {
+        await webex.signIn();
+        notice = '';
+      }), { primary: true }));
+      return;
+    }
+    const note = el('p', 'Make sure your device is registered and online before proceeding. ');
+    note.append(link('Webex Control Hub', 'https://admin.webex.com'));
+    panel.append(note, button(inventory ? 'Refresh Devices' : 'Fetch Devices', () => void run('Reading devices…', async (signal) => {
+      const next = await api.inventory(signal);
+      signal.throwIfAborted();
+      const changed = scope().some((old, i) => {
+        const nextDevice = next.devices.find(({ id }) => id === assignments[i]);
+        return !nextDevice?.selectable || old?.serial !== nextDevice.serial || old?.host !== nextDevice.host;
+      });
+      inventory = next;
+      if (changed) clearScope();
+      notice = inventory.partial || (inventory.devices.length ? '' : 'No devices are available to this Webex account.');
+    })));
+    if (!inventory) return;
+    const search = input('search', query);
+    panel.append(label('Search devices', search));
+    const results = el('div', '', 'configuration-fields');
+    const rows = el('div');
+    panel.append(results, rows);
+
+    function showDevices() {
+      const matching = inventory.devices.filter((device) =>
+        [device.name, device.product, device.serial, device.ip, ...device.tags].join(' ').toLowerCase().includes(query.toLowerCase()));
+      results.replaceChildren();
+      for (let i = 0; i < count(); i += 1) {
+        const choices = new Map(matching.map((device) => [device.id, device]));
+        const selected = scope()[i];
+        if (selected) choices.set(selected.id, selected);
+        const field = select([['', 'Select a Codec'], ...[...choices.values()].map((device) => [
+          device.id, device.name + ' · ' + (device.serial || 'no serial'),
+          !device.selectable || scope().some((other, index) => index !== i && other &&
+            (other.id === device.id || other.serial === device.serial || other.host === device.host)),
+        ])], assignments[i] ?? '');
+        field.disabled = Boolean(busy);
+        field.addEventListener('change', () => {
+          assignments[i] = field.value;
+          resetEvidence();
+          render();
+        });
+        results.append(label(role(i), field));
+      }
+      rows.replaceChildren(list(matching.slice(0, 100).map(({ name, product, ip, serial, xapi, status, tags }) =>
+        [name, status, product || 'No product', ip || 'No IP', serial || 'No serial', xapi ? 'xAPI access' : 'xAPI access unavailable',
+          tags.join(', ')].filter(Boolean).join(' · '))));
+      if (matching.length > 100) rows.append(el('p', matching.length + ' devices match. Refine the search to see more.'));
+      if (!matching.length) rows.append(el('p', 'No matching devices.'));
+    }
+    search.addEventListener('input', () => { query = search.value; showDevices(); });
+    showDevices();
+
+    scope().forEach((device, i) => {
+      if (!device || hasBlueprintTag(device)) return;
+      const message = el('p', role(i) + ' has no Blueprint tag. ');
+      message.append(button('Add dws tag to ' + device.name, () => void run('Adding the Blueprint tag…', async (signal) => {
+        const updated = await api.addBlueprintTag(device, signal);
+        signal.throwIfAborted();
+        inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
+        if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) clearScope();
+        notice = 'The device tag was verified in Control Hub.';
+      }), { disabled: !canWrite() }));
+      panel.append(message);
+    });
+  }
+
+  function credentialsFor(panel, title, hints = []) {
+    const read = accountMode === 'common'
+      ? [credentialFields(panel, title + ' for all Codecs', hints[0])]
+      : scope().map((device, i) => credentialFields(panel, role(i) + ' · ' + device.name, hints[i]));
+    return () => {
+      const captured = read.map((get) => get());
+      const credentials = accountMode === 'common' ? scope().map(() => captured[0]) : captured;
+      if (credentials.some(({ username, password }) => !username || username.includes(':') || !password)) {
+        throw new Error('Enter a username without a colon and a password for every selected Codec.');
+      }
+      return credentials;
+    };
+  }
+
+  function takeCredentials(read, next) {
+    try { next(read()); } catch (error) {
+      notice = error.message;
+      failed = true;
+      render();
+    }
+  }
+
+  function accountStage(panel) {
+    panel.append(el('p', 'Every Codec needs an active local administrator before Local Sign-In.'));
+    panel.append(button('Check local administrators', () => void run('Reading local accounts…', async (signal) => {
+      const checked = await inspectAccounts(api, scope(), signal);
+      signal.throwIfAborted();
+      accounts = checked;
+      if (checked.some(({ ready }) => !ready)) disconnect();
+      notice = '';
+    })));
+    if (accounts) panel.append(list(accounts.map(({ ready, checked }, i) => role(i) + ' · ' +
+      (ready ? 'Active administrator verified.' : checked ? 'No active administrator found.' :
+        'Account list unavailable. Review Users in the Codec Web UI and check Webex xAPI access.') +
+      (accountMessages[i] ? ' ' + accountMessages[i] : ''))));
+    if (accounts?.some(({ ready }) => !ready)) {
+      panel.append(el('p', 'To create an administrator manually, open Users on the Codec, add an active Admin account, then check the list again.'));
+      scope().forEach((device, i) => {
+        if (!accounts[i].ready) panel.append(link('Open ' + role(i) + ' Web UI', 'https://' + device.host), el('br'));
+      });
+    }
+
+    const mode = select([['common', 'Common account'], ['distinct', 'Distinct accounts']], accountMode);
+    mode.addEventListener('change', () => {
+      accountMode = mode.value;
+      usernames = [];
+      disconnect();
+      render();
+    });
+    panel.append(label('Credentials to use for Local Sign-In', mode));
+    if (!canWrite()) return;
+    const provisioning = el('details');
+    provisioning.append(el('summary', 'Create local administrator accounts'));
+    const read = credentialsFor(provisioning, 'New local administrator', usernames);
+    provisioning.append(button('Review account creation', () => takeCredentials(read, (credentials) => {
+      const targets = scope();
+      confirmAction('Create these local administrator accounts?', targets.map((device, i) =>
+        role(i) + ' · ' + device.name + ' · ' + credentials[i].username), () => {
+        void run('Creating accounts and reading them back…', async (signal) => {
+          const outcome = await provisionAccounts(api, targets, credentials, signal);
+          const checked = await inspectAccounts(api, targets, signal);
+          signal.throwIfAborted();
+          accounts = checked;
+          accountMessages = outcome.map(({ message }) => message);
+          usernames = credentials.map(({ username }) => username);
+          disconnect();
+          notice = '';
+        });
+      });
+    }), { disabled: !accounts }));
+    panel.append(provisioning);
+  }
+
+  function localStage(panel) {
+    panel.append(el('p', 'Connect to each Codec over the local network. Trust its HTTPS certificate in the Codec Web UI and allow browser local network access if prompted.'));
+    const targets = scope();
+    panel.append(list(targets.map((device, i) => role(i) + ' · ' + device.name + ' · ' + device.host + ' · ' +
+      (signInResults[i] || 'Awaiting verification'))));
+    const read = credentialsFor(panel, 'Local administrator', usernames);
+    panel.append(button('Connect and verify serial numbers', () => takeCredentials(read, (credentials) => {
+      void run('Connecting to each selected Codec…', async (signal) => {
+        disconnect();
+        const opened = await Promise.all(targets.map(async (target, i) => {
+          let session;
+          try {
+            session = await openCodecSession(connect, { ...credentials[i], host: target.host }, {
+              signal, enableDeployment: canWrite(),
+              onDisconnect: () => {
+                if (!active || sessions[i] !== session) return;
+                busy?.abort();
+                busy = undefined;
+                disconnect();
+                stage = 3;
+                notice = role(i) + ' disconnected. Sign in to the selected Codecs again.';
+                failed = true;
+                render(true);
+              },
+            });
+            const [serial, macros] = await Promise.all([session.readIdentity(), session.readMacroInventory()]);
+            if (signal.aborted || !serial || normalizeSerial(serial) !== target.serial) {
+              session.close();
+              return { message: 'Observed serial did not match the selected Codec.' };
+            }
+            if (!macros) {
+              session.close();
+              return { message: 'Serial matched, but administrator macro access could not be verified.' };
+            }
+            return { session, message: 'Serial and administrator access verified.' };
+          } catch {
+            session?.close();
+            return { message: 'Could not sign in. Check network access, certificate trust and credentials.' };
+          }
+        }));
+        if (signal.aborted) {
+          opened.forEach(({ session }) => session?.close());
+          return;
+        }
+        sessions = opened.map(({ session }) => session);
+        signInResults = opened.map(({ message }) => message);
+        notice = sessions.every(Boolean) ? 'All selected Codec identities verified.' : 'Resolve the highlighted Codec connections and retry.';
+        failed = !sessions.every(Boolean);
+      });
+    }), { primary: true }));
+    if (sessions.some(Boolean)) panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));
+  }
+
+  function componentStage(panel) {
+    const items = prerequisites({ ...room, prerequisiteRef: release.prerequisiteRef });
+    const wiring = items.find(({ id }) => id === 'wiring');
+    const usb = items.find(({ id }) => id === 'switch-usb');
+    panel.append(el('p', 'Inspect the equipment and wiring on site before continuing.'));
+    panel.append(list([
+      (count() === 3 ? 'Three' : 'Two') + ' supported Codecs, RoomOS 11.31 or newer, with a Room Navigator controller for each room.',
+      room.switchModel + ' running IOS XE 17.15 or newer.',
+      'Audience cameras, Cisco Pro microphones, displays, and HDMI distribution amplifiers as specified by the room wiring diagram.',
+      'AV Integrator option on the Primary Codec EQ.',
+      ...(room.schedulerPanels ? ['Booking Navigator for each applicable workspace.'] : []),
+    ]));
+    for (const { label, href } of [...wiring.links, ...usb.links]) panel.append(link(label, href), el('br'));
+    const fields = el('div', '', 'configuration-fields');
+    scope().forEach((device, i) => {
+      const model = select([['', 'Select observed equipment model'], ...models], modelChoices[i] ?? '');
+      model.addEventListener('change', () => {
+        modelChoices[i] = model.value;
+        validations = undefined;
+        clearSwitch();
+        render();
+      });
+      fields.append(label(role(i) + ' · ' + device.name, model));
+    });
+    panel.append(fields);
+    const checks = [
+      ['wiring', 'I inspected the wiring and connected the required hardware.'],
+      ['usb', 'I copied the matching ciscortr.cfg to the root of a FAT32 USB drive.'],
+      ...(room.schedulerPanels ? [['navigator', 'I installed and connected the Booking Navigators.']] : []),
+    ];
+    for (const [id, text] of checks) {
+      const check = input('checkbox');
+      check.checked = Boolean(confirmations[id]);
+      check.addEventListener('change', () => {
+        confirmations[id] = check.checked;
+        validations = undefined;
+        clearSwitch();
+        render();
+      });
+      const row = label(text, check);
+      row.className = 'scheduler-toggle';
+      panel.append(row);
+    }
+  }
+
+  function readCodec(index) {
+    return inspectCodec(devices()[index], sessions[index], index, room);
+  }
+
+  async function readCodecs(signal) {
+    const fresh = await Promise.all(sessions.map((_, index) => readCodec(index)));
+    signal.throwIfAborted();
+    return fresh;
+  }
+
+  function codecStage(panel) {
+    panel.append(el('p', 'Compare the observed hardware and Cisco Rooms baseline with the selected release. Required settings must be verified on every Codec.'));
+    panel.append(button('Read Codec settings', () => void run('Reading required settings…', async (signal) => {
+      validations = await readCodecs(signal);
+      clearSwitch();
+      notice = '';
+    })));
+    if (!validations) return;
+    const changes = [];
+    validations.forEach(({ observed, settings, issues }, i) => {
+      panel.append(el('h2', role(i)), el('p', [codecModel(observed.platform), observed.roomOs].filter(Boolean).join(' · ')));
+      panel.append(list([...settings.map(({ path, expected, current, state }) =>
+        path + ' · ' + state + ' · ' + (current ?? 'Unavailable') + ' → ' + expected), ...issues]));
+      for (const { path, current, expected, state } of settings) {
+        if (state === 'mismatched') changes.push(role(i) + ' · ' + path + ' · ' + current + ' → ' + expected);
+      }
+    });
+    if (!changes.length) return;
+    panel.append(el('p', 'To correct these settings manually, open Configuration in each Codec Web UI, set the required values, then read the settings again.'));
+    const safe = validations.every(({ settings, issues }) => !issues.length && settings.every(({ state }) => state !== 'unavailable'));
+    panel.append(button('Review corrections', () => confirmAction('Apply these Codec configuration changes?', changes, () => {
+      const reviewed = validations;
+      void run('Applying and verifying Codec settings…', async (signal) => {
+        const messages = [];
+        for (const [i, item] of reviewed.entries()) {
+          signal.throwIfAborted();
+          try { await applyCodecCorrections(sessions[i], () => readCodec(i), item, signal); }
+          catch (error) { messages.push(role(i) + ' · ' + error.message); }
+        }
+        validations = await readCodecs(signal);
+        clearSwitch();
+        notice = messages.join(' ') || 'Required settings read back successfully.';
+        failed = messages.length > 0;
+      });
+    }), { disabled: !safe || !canWrite() }));
+  }
+
+  function switchStage(panel) {
+    const items = prerequisites({ ...room, prerequisiteRef: release.prerequisiteRef });
+    const file = items.find(({ id }) => id === 'switch-usb').links[0];
+    const guide = installationGuide('cloud', release.prerequisiteRef);
+    panel.append(el('p', 'Verify the running Catalyst configuration here after USB provisioning. If provisioning is still needed, follow the installation guide with the Codecs off, then reconnect the Codecs and return here.'));
+    panel.append(link(file.label, file.href), el('br'), link(guide.label, guide.href));
+    const check = input('checkbox');
+    check.checked = usbInstalled;
+    check.addEventListener('change', () => {
+      clearSwitch();
+      usbInstalled = check.checked;
+      render();
+    });
+    const row = label('I installed the matching configuration from USB.', check);
+    row.className = 'scheduler-toggle';
+    panel.append(row);
+    const read = credentialFields(panel, 'Catalyst RESTCONF credentials');
+    panel.append(button('Read Catalyst through the Primary Codec', () => takeCredentials(() => {
+      const credentials = read();
+      if (!credentials.username || credentials.username.includes(':') || !credentials.password) throw new Error('Enter the Catalyst RESTCONF username and password.');
+      return credentials;
+    }, (credentials) => {
+      void run('Checking Catalyst running configuration…', async (signal) => {
+        switchSaved = undefined;
+        switchCredentials = undefined;
+        clearReview();
+        const result = await inspectCatalyst(sessions[0], credentials, room);
+        signal.throwIfAborted();
+        switchResult = result;
+        if (result.state === 'verified') switchCredentials = credentials;
+        notice = result.message;
+        failed = result.state !== 'verified';
+      });
+    }), { disabled: !usbInstalled }));
+    if (switchResult) panel.append(el('p', switchResult.message));
+    if (switchResult?.state === 'verified') {
+      panel.append(button('Review startup configuration save', () => confirmAction('Save the Catalyst startup configuration?', [
+        switchResult.hostname + ' · ' + switchResult.model + ' · ' + switchResult.serial + ' · 169.254.1.254',
+      ], () => void run('Saving the verified Catalyst configuration…', async (signal) => {
+        switchSaved = undefined;
+        if (await sessions[0].readActiveCalls() !== 0) throw new Error('The Primary Codec must be idle.');
+        const saved = await persistCatalyst(sessions[0], switchCredentials, room, switchResult, signal);
+        signal.throwIfAborted();
+        switchSaved = saved;
+        notice = 'The Catalyst acknowledged the startup configuration save and its running settings were rechecked.';
+      })), { disabled: !canWrite() || Boolean(switchSaved) }));
+    }
+    if (switchSaved) panel.append(el('p', 'Startup configuration save confirmed.'));
+  }
+
+  function roomSettings(panel) {
+    const form = el('form');
+    form.autocomplete = 'off';
+    const fields = el('div', '', 'configuration-fields');
+    const primary = validations[0].observed;
+    const microphones = new Map(primary.peripherals.filter(({ type, serial }) => type === 'AudioMicrophone' && serial)
+      .map(({ serial, name }) => ['ip:' + serial, (name || 'Cisco IP microphone') + ' · ' + serial]));
+    const mic = select([['', 'Select the presenter microphone'], ...microphones, ['usb', 'USB'], ['analog', 'Analog']], '');
+    const automation = select(['On', 'Off'], 'On');
+    const ducking = input('checkbox');
+    ducking.disabled = true;
+    mic.addEventListener('change', () => {
+      ducking.disabled = !['usb', 'analog'].includes(mic.value);
+      if (ducking.disabled) ducking.checked = false;
+    });
+    const pin = input('password');
+    pin.inputMode = 'numeric';
+    pin.maxLength = 12;
+    fields.append(label('Presenter microphone', mic), label('Camera automation', automation), label('Advanced Settings PIN', pin));
+    form.append(fields);
+    const audio = label('Enable microphone ducking', ducking);
+    audio.className = 'scheduler-toggle';
+    form.append(audio);
+    const nodes = devices().slice(1).map((node, index) => {
+      const group = el('fieldset', '', 'codec-settings');
+      const roomAlias = input('text', node.name);
+      const displays = select([['1', 'One display'], ['2', 'Two displays']], '1');
+      const presenter = select(['None', 'IP', 'HDMI'], 'None');
+      const nodeFields = el('div', '', 'configuration-fields');
+      nodeFields.append(label('Room alias', roomAlias), label('Displays', displays), label('Presenter PTZ connection', presenter));
+      group.append(el('legend', role(index + 1)), nodeFields);
+      form.append(group);
+      return () => ({ ...node, alias: roomAlias.value.trim(), displays: displays.value, presenter: presenter.value });
+    });
+    form.append(el('p', 'The current Blueprint runtime requires a single local administrator credential shared by the Node Codecs.'));
+    const readNodes = credentialFields(form, 'Blueprint runtime account on the Node Codecs');
+    function capture() {
+      const settings = { nodes: nodes.map((get) => get()), microphoneSource: mic.value, automation: automation.value, ducking: ducking.checked };
+      const creds = { nodes: readNodes(), switch: switchCredentials, pin: pin.value };
+      pin.value = '';
+      if (!settings.microphoneSource || !/^\d{1,12}$/.test(creds.pin) || !creds.nodes.username ||
+          creds.nodes.username.includes(':') || !creds.nodes.password || settings.nodes.some(({ alias }) => !alias)) {
+        throw new Error('Select a microphone and enter all room aliases, the numeric PIN and the shared Node account.');
+      }
+      for (const node of settings.nodes) {
+        if (node.model === 'Codec Pro' && node.presenter === 'IP') throw new Error('Codec Pro requires HDMI for Presenter PTZ.');
+        if (node.model === 'Codec EQ' && node.displays === '2' && node.presenter === 'HDMI') throw new Error('Codec EQ with two displays requires IP for Presenter PTZ.');
+      }
+      return { settings, creds };
+    }
+    form.addEventListener('submit', (event) => event.preventDefault());
+    form.append(button('Review deployment and check macro capacity', () => takeCredentials(capture, ({ settings, creds }) => {
+      void run('Checking the planned macros against each Codec’s capacity…', async (signal) => {
+        clearReview();
+        const fresh = await readCodecs(signal);
+        if (!fresh.every(codecReady)) {
+          validations = fresh;
+          clearSwitch();
+          stage = 5;
+          throw new Error('Codec validation changed. Review the new readings before deploying.');
+        }
+        const reviewed = { target: devices()[0], room: { ...room }, settings, primary: fresh[0].observed,
+          nodeChecks: fresh.slice(1).map(({ observed }) => ({ observed })), release };
+        const plans = roomPlan(reviewed, creds);
+        const capacity = await Promise.all(plans.map((plan, i) =>
+          checkMacroCapacity(sessions[i], fresh[i].observed.macros, plan.macros)));
+        signal.throwIfAborted();
+        review = { reviewed, creds, capacity };
+        notice = capacity.every(({ state }) => state === 'verified') ? 'Review the Codec changes below.' : 'Resolve the macro capacity checks before deploying.';
+        failed = !capacity.every(({ state }) => state === 'verified');
+      });
+    }), { primary: true }));
+    panel.append(form);
+  }
+
+  function deployReviewed() {
+    const { reviewed, creds } = review;
+    void run('Rechecking installation evidence before any deployment writes…', async (signal) => {
+      installed = false;
+      progress = [];
+      testStep = -1;
+      results = [];
+      const reverified = await verifySelected(signal);
+      const current = completion();
+      if (!current.slice(0, 7).every(Boolean) || !usbInstalled || reviewed.release !== release ||
+          JSON.stringify(reviewed.room) !== JSON.stringify(room)) {
+        throw new Error('Installation evidence changed. Review the affected stages before deploying.');
+      }
+      const targets = scope();
+      const currentScope = await Promise.all(targets.map(({ id }) => api.deviceDetails(id, signal)));
+      signal.throwIfAborted();
+      if (currentScope.some((device, i) => !device.selectable ||
+          device.serial !== targets[i].serial || device.host !== targets[i].host)) {
+        clearScope();
+        inventory = undefined;
+        stage = 1;
+        throw new Error('The Webex Device Scope changed. Fetch the inventory and select the Codecs again.');
+      }
+      const fresh = await readCodecs(signal);
+      if (!fresh.every(codecReady)) {
+        validations = fresh;
+        clearSwitch();
+        stage = 5;
+        throw new Error('Codec Validation changed. Review the new readings before deploying.');
+      }
+      const connections = [...sessions];
+      const catalyst = switchSaved;
+      const attempt = async () => deployRoom({
+        reviewed, release: reverified, credentials: creds, signal, requireLogs: true, keepSessions: true,
+        open: async (_target, i) => connections[i],
+        validateSwitch: async (session) => {
+          const updated = await inspectCatalyst(session, creds.switch, room);
+          return updated.state === 'verified' && updated.serial === catalyst.serial &&
+            updated.version === catalyst.version && updated.model === catalyst.model && updated.hostname === catalyst.hostname
+            ? updated : { state: 'failed', message: 'The Catalyst no longer matches the saved switch validation.' };
+        },
+        onProgress: (event) => {
+          if (signal.aborted) return;
+          progress = progress.filter(({ label, stage }) => label !== event.label || stage !== event.stage);
+          progress.push(event);
+          render();
+        },
+      });
+      const result = navigator.locks
+        ? await navigator.locks.request('blueprint-installation', { ifAvailable: true }, (lock) => lock ? attempt() : null)
+        : await attempt();
+      signal.throwIfAborted();
+      if (!result) throw new Error('A deployment is already running in this browser.');
+      installed = result.state === 'verified';
+      failed = !installed;
+      notice = installed ? 'Macro readback, initialization and initial Split were verified on every Codec.' : (result.writeAttempted
+        ? 'Deployment stopped after a write attempt. Inspect the Codec Web UIs and progress before making a new plan.'
+        : 'Deployment stopped during preflight. No deployment writes were attempted.');
+      review = { ...review, creds: undefined, attempted: true };
+    });
+  }
+
+  function functionalTest(panel) {
+    const scenarios = roomStateScenarios(count() === 3);
+    const current = scenarios[testStep];
+    const allSplit = scenarios.at(-1);
+    const lines = results.flatMap(({ scenario, observed, good }) => [
+      scenario.name + ' · ' + (good ? 'Verified' : 'Pending verification'),
+      ...observed.map(({ state, calls }, i) => role(i) + ' · ' + (state || 'State unavailable') +
+        ' · ' + (calls === 0 ? 'Idle' : calls ? 'Busy' : 'Call state unavailable')),
+    ]);
+    if (lines.length) panel.append(list(lines));
+
+    if (testStep < 0) {
+      panel.append(button('Check whether the room is idle', async () => {
+        let idle = false;
+        await run('Checking call state and initial Split on every Codec…', async (signal) => {
+          const state = await observeRoomState(devices(), sessions);
+          signal.throwIfAborted();
+          idle = state.every(({ calls, state }) => calls === 0 && state === 'Split');
+          if (!idle) throw new Error('Every selected Codec must report idle and Split before Combine/Split testing.');
+          notice = 'The room is idle and Split.';
+        });
+        if (idle && active && stage === 7 && installed && !busy) {
+          confirmAction('Begin the Combine and Split functional test?', [
+            'Use Room Controls on the Primary Room Navigator to exercise each scenario.',
+            'Check room audio and video on site and verify each state here before continuing.',
+            'Finish with every room in Split.',
+          ], () => { testStep = 0; render(); });
+        }
+      }, { primary: true }));
+      return;
+    }
+    if (!current) {
+      panel.append(el('p', 'Deployment Verification complete. The room ended in Split.', 'status'));
+      panel.append(el('p', 'Configure Presenter Track on the Primary Codec if using presenter based camera automation.'));
+      return;
+    }
+
+    panel.append(el('h2', current.name), el('p', 'Use Room Controls on the Primary Room Navigator, confirm the change there and allow the room to finish moving to the requested state.'));
+    panel.append(button('Verify ' + current.name, () => void run('Reading room state on all Codecs…', async (signal) => {
+      const observed = await observeRoomState(devices(), sessions);
+      signal.throwIfAborted();
+      const good = observed.every(({ state, calls }, i) => state === current.expected[i] && calls === 0);
+      results[testStep] = { scenario: current, observed, good };
+      if (good) {
+        testStep += 1;
+        notice = current.name + ' verified on all Codecs.';
+      } else {
+        failed = true;
+        notice = 'The required state is pending. Allow the room to finish and retry, or request Split for recovery.';
+      }
+    }), { primary: true }));
+    panel.append(button('Request Split for recovery', () => confirmAction('Request a return to Split?', [
+      'Confirm the request on the Primary Room Navigator. The test will start again once every Codec reports Split.',
+    ], () => void run('Checking whether the room can return to Split…', async (signal) => {
+      const observed = await observeRoomState(devices(), sessions);
+      signal.throwIfAborted();
+      if (observed.some(({ calls }) => calls !== 0)) throw new Error('Wait until all Codecs report idle before requesting Split.');
+      if (!observed.every(({ state }, i) => state === allSplit.expected[i])) {
+        const peripheral = validations[0].observed.peripherals.find(({ role }) => role === 'Controller')?.id;
+        try { await sessions[0].requestSplit(peripheral); }
+        catch { throw new Error('Could not request Split. Select Split on the Primary Room Navigator and check recovery again.'); }
+        notice = 'Confirm Split on the Primary Room Navigator, then check recovery again to verify the final state.';
+        return;
+      }
+      testStep = -1;
+      results = [];
+      notice = 'Recovery verified. Every Codec reports idle and Split.';
+    }))));
+  }
+
+  function deploymentStage(panel) {
+    if (!review && !installed) {
+      roomSettings(panel);
+      return;
+    }
+    if (review) {
+      const plans = roomPlan(review.reviewed);
+      for (const [i, plan] of plans.entries()) {
+        const { state, message, activeNames } = review.capacity[i];
+        panel.append(el('h2', plan.label), el('p', plan.host + ' · ' + plan.serial));
+        panel.append(el('p', state + ' · ' + message), list([
+          ...(activeNames ? ['Active after deployment: ' + (activeNames.join(', ') || 'None')] : []),
+          ...plan.changes,
+          ...plan.macros.map(({ name, role }) => name + ' · ' + role),
+        ]));
+      }
+      if (!review.attempted) {
+        panel.append(button('Edit room settings', () => { clearReview(); render(); }));
+        panel.append(button('Review and confirm deployment', () => confirmAction('Deploy the reviewed Divisible Workspace Blueprint changes?',
+          ['Release ' + release.tag, ...plans.map(({ label, host }) => label + ' · ' + host),
+            'The installer will apply the listed settings, save and activate macros, and restart each Codec’s macro runtime.'],
+          deployReviewed), { primary: true, disabled: !canWrite() || review.capacity.some(({ state }) => state !== 'verified') }));
+      }
+      if (review.attempted && !installed) panel.append(button('Prepare a new review', () => {
+        clearReview();
+        render();
+      }));
+    }
+    if (progress.length) panel.append(el('h2', 'Deployment progress'), list(progress.map(({ label, stage, detail }) => label + ' · ' + stage + ' · ' + detail)));
+    if (installed) functionalTest(panel);
+  }
+
+  const renderStage = [architecture, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
+
+  function render(focus = false) {
+    if (!active) return;
+    const done = completion();
+    if (!active) return;
+    root.replaceChildren();
+    const heading = el('h1', stageNames[stage]);
+    heading.tabIndex = -1;
+    const header = el('div', '', 'page-heading');
+    header.append(heading);
+    if (stage > 1) {
+      const cloud = button('Review Webex Sign-In', () => go(1));
+      header.append(el('p', 'Webex signed in · ' + release.tag), cloud);
+    }
+    root.append(header);
+    const panel = el('div', '', 'panel workflow-panel');
+    renderStage[stage](panel);
+    const message = el('p', notice, 'status');
+    message.hidden = !notice;
+    message.setAttribute('role', 'status');
+    message.dataset.state = failed ? 'failed' : '';
+    panel.append(message);
+    const actions = el('div', '', 'page-actions');
+    actions.append(button('Back', () => go(stage - 1)));
+    if (stage < stageNames.length - 1) {
+      actions.append(button('Continue', () => go(stage + 1), { primary: true, disabled: !done[stage] }));
+    } else if (done[stage]) {
+      actions.append(button('Finish and return Home', () => go(-1), { primary: true }));
+    }
+    panel.append(actions);
+    if (busy) for (const element of panel.querySelectorAll('input, select, button')) element.disabled = true;
+    root.append(panel);
+
+    const steps = ['Home', ...stageNames];
+    const ol = el('ol');
+    steps.forEach((name, i) => {
+      const index = i - 1;
+      const item = el('li');
+      if (stage === index) item.setAttribute('aria-current', 'step');
+      if (index < stage && (index < 0 || done[index])) item.classList.add('step-complete');
+      const step = button(name, () => go(index), {
+        disabled: index === stage || (index > stage && !done.slice(0, index).every(Boolean)),
+      });
+      if (index >= 0) {
+        const number = el('span', done[index] ? '✓' : String(i), 'step-number');
+        number.setAttribute('aria-hidden', 'true');
+        step.prepend(number);
+      }
+      item.append(step);
+      ol.append(item);
+    });
+    rail.replaceChildren(ol);
+    if (focus) heading.focus();
+  }
+
+  function start() {
+    active = true;
+    root.hidden = false;
+    rail.hidden = false;
+    render(true);
+    if (!catalog) loadCatalog();
+  }
+
+  return { start, end, active: () => active };
+}

@@ -1,6 +1,8 @@
 import { codecModel, normalizeSerial, primaryCompatibilityIssues } from './device.js';
 import { baselineEvidence, supportedSwitches } from './prerequisites.js';
 import { roomPlan } from './plan.js';
+import { initializationEvidence, nextLogOffset } from './deployment-evidence.js';
+import { checkMacroCapacity } from './capacity.js';
 
 class DeploymentError extends Error {}
 
@@ -87,7 +89,7 @@ function verifyObservation(target, observed, threeWay, index) {
   }
 }
 
-export async function deployRoom({ reviewed, release, credentials, open, switchCertified, signal, onProgress = () => {}, wait = retryDelay }) {
+export async function deployRoom({ reviewed, release, credentials, open, switchCertified, validateSwitch, requireLogs = false, keepSessions = false, signal, onProgress = () => {}, wait = retryDelay }) {
   const { target, room, settings } = reviewed;
   const threeWay = room.topology === 'three-way';
   const targets = [target, ...settings.nodes];
@@ -154,8 +156,10 @@ export async function deployRoom({ reviewed, release, credentials, open, switchC
 
     const primary = devices[0];
     announce(preview[0], 'Switch check', 'Reading Catalyst status through the Primary Codec.');
-    const switchCheck = await primary.session.readSwitch(credentials.switch, primary.observed.httpClientTrust);
-    if (switchCheck.state !== 'verified' && (switchCheck.state !== 'unavailable' || !switchCertified)) {
+    const switchCheck = validateSwitch
+      ? await validateSwitch(primary.session)
+      : await primary.session.readSwitch(credentials.switch, false);
+    if (switchCheck.state !== 'verified' && (validateSwitch || switchCheck.state !== 'unavailable' || !switchCertified)) {
       throw new DeploymentError(switchCheck.message);
     }
     announce(preview[0], 'Switch check', switchCheck.state === 'verified'
@@ -172,7 +176,22 @@ export async function deployRoom({ reviewed, release, credentials, open, switchC
       throw new DeploymentError('The observed room configuration changed. Verify the equipment and review the revised plan.');
     }
     const payload = roomPlan(fresh, credentials);
+    for (const { session, observed, index } of devices) {
+      const plan = payload[index];
+      announce(plan, 'Macro capacity', 'Checking the post-install macro count and storage.');
+      const capacity = await checkMacroCapacity(session, observed.macros, plan.macros);
+      if (capacity.state !== 'verified') throw new DeploymentError(capacity.message);
+      announce(plan, 'Macro capacity', capacity.message, 'complete');
+    }
     const ordered = [...devices.slice(1), primary];
+    if (requireLogs) {
+      for (const device of devices) {
+        announce(payload[device.index], 'Macro logs', 'Capturing the existing log offset.');
+        device.logOffset = nextLogOffset(await device.session.readMacroLogs());
+        if (device.logOffset === null) throw new DeploymentError('Could not capture the existing macro log offset. Check the Codec Web UI before retrying.');
+        announce(payload[device.index], 'Macro logs', 'Existing log offset captured.', 'complete');
+      }
+    }
 
     for (const { session, device, index, installed } of ordered) {
       const plan = payload[index];
@@ -195,14 +214,14 @@ export async function deployRoom({ reviewed, release, credentials, open, switchC
       announce(plan, 'Stage settings and files', 'Settings and inactive macro files read back successfully.', 'complete');
     }
 
-    for (const { session, device, index } of ordered) {
+    for (const { session, device, index, logOffset } of ordered) {
       const plan = payload[index];
       const entry = plan.macros.find(({ active }) => active);
       announce(plan, 'Activate and restart', 'Starting ' + entry.name + ' on this codec.');
       await canChange(session, device);
       await session.setMacroActive(nameOf(entry), true);
       await session.restartRuntime();
-      close(session);
+      if (!keepSessions) close(session);
       announce(plan, 'Activate and restart', 'Runtime restart acknowledged.', 'complete');
       announce(plan, 'Verify Split', 'Reconnecting to read the runtime and saved room state.');
 
@@ -211,7 +230,7 @@ export async function deployRoom({ reviewed, release, credentials, open, switchC
         if (delay) await wait(delay);
         let connection;
         try {
-          connection = await openTarget(device, index);
+          connection = keepSessions ? session : await openTarget(device, index);
         } catch {
           signal?.throwIfAborted();
           continue;
@@ -229,15 +248,25 @@ export async function deployRoom({ reviewed, release, credentials, open, switchC
                 (await connection.readSetting(['Standby', 'Control'])) === 'On'
               : (await connection.readSplitWidget()) === 'Split';
           }
+          if (verified && requireLogs) {
+            for (const file of plan.macros.filter(({ name, active }) => !active && name !== 'DWS_State.js')) {
+              await verifySavedFile(connection, file);
+            }
+            await verifySettings(connection, plan.settings);
+            const evidence = initializationEvidence(await connection.readMacroLogs(logOffset), logOffset, index > 0);
+            if (evidence === 'failed') throw new DeploymentError('The Codec reported an initialization error. Review its macros log in the Web UI.');
+            verified = evidence === 'verified';
+          }
           if (verified) break;
         } finally {
-          close(connection);
+          if (!keepSessions) close(connection);
         }
       }
-      if (!verified) throw new DeploymentError('Could not confirm Split, the active release and runtime after reconnecting. Check macros and room state in the codec Web UI.');
-      announce(plan, 'Verify Split', index
+      if (!verified) throw new DeploymentError('Could not confirm Split, macro readback or initialization after restart. Check the macro logs and room state in the Codec Web UI.');
+      const evidence = requireLogs ? ' Macro initialization verified from new log entries.' : '';
+      announce(plan, 'Verify Split', (index
         ? 'Runtime active, saved Split state and Node settings verified.'
-        : 'Runtime active, saved Split state and room controls verified.', 'verified');
+        : 'Runtime active, saved Split state and room controls verified.') + evidence, 'verified');
     }
     return { state: 'verified' };
   } catch (error) {
@@ -248,6 +277,6 @@ export async function deployRoom({ reviewed, release, credentials, open, switchC
     return { state: 'failed', writeAttempted };
   } finally {
     signal?.removeEventListener('abort', cancel);
-    cancel();
+    if (!keepSessions) cancel();
   }
 }

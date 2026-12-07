@@ -12,6 +12,7 @@ import {
 import { fetchCatalog, verifyRelease } from './releases.js';
 import { loadReadme } from './readme.js';
 import { roomPlan } from './plan.js';
+import { mountWorkflow } from './workflow.js';
 
 const byId = (id) => document.getElementById(id);
 const pagesPreview = import.meta.env.MODE === 'pages-preview';
@@ -60,6 +61,10 @@ function renderSteps() {
 
 function showPage(name) {
   if (deploymentAttempt) return;
+  if (workflow?.active()) {
+    workflow.end();
+    byId('preview-steps').hidden = false;
+  }
   const index = pages.findIndex((page) => page.dataset.page === name);
   if (index < 0) return;
   currentPage = name;
@@ -70,6 +75,7 @@ function showPage(name) {
   renderSteps();
   if (name === 'configuration') renderConfigurationRoom();
   if (name === 'deployment') renderDeploymentReview();
+  if (name === 'home' && (session || attempt)) clearConnection('', '');
   window.scrollTo(0, 0);
   pages[index].querySelector('h1').focus();
 }
@@ -94,7 +100,6 @@ let equipmentAttempt;
 let certifiedNodes;
 let deploymentAttempt;
 let deployedReview;
-let primaryCredentials;
 const deployButton = byId('deploy');
 const deployDialog = byId('deploy-confirmation');
 
@@ -419,17 +424,13 @@ function renderDeploymentReview() {
   } else if (observed.activeCalls > 0) {
     state = 'failed';
     message = 'Wait for active calls to end before deployment.';
-  } else if (pagesPreview) {
-    message = 'Review complete. This Pages preview supports read-only equipment checks.';
+  } else if (!previewCodec || pagesPreview) {
+    message = 'Review complete. Equipment preview supports read-only equipment checks.';
   } else if (previewCodec && previewDeployment) {
     canDeploy = true;
     message = 'Release assets verified. Ready to simulate deployment.';
   } else if (catalog?.fixture) {
     message = 'Sample release verified for preview.';
-  } else if (codec && primaryCredentials) {
-    canDeploy = true;
-    state = 'verified';
-    message = 'Reviewed devices and release ready for deployment checks.';
   }
   deployButton.textContent = previewCodec ? 'Simulate deployment' : 'Deploy';
   deployButton.disabled = !canDeploy;
@@ -453,8 +454,7 @@ deployDialog.addEventListener('close', async () => {
   if (deployDialog.returnValue !== 'deploy' || deployButton.disabled) return;
   const reviewed = reviewedPlan(codec ?? previewCodec);
   if (!reviewed) return;
-  const simulated = Boolean(previewCodec);
-  const primarySignIn = primaryCredentials;
+  if (!previewCodec || !previewDeployment) return;
   const credentials = configuration.credentials();
   const controller = new AbortController();
   const progress = byId('deployment-events');
@@ -482,24 +482,13 @@ deployDialog.addEventListener('close', async () => {
     const entry = catalog.releases.find(({ tag }) => tag === reviewed.release.tag);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
     const release = await verifyRelease(catalogUrl, entry, { signal });
-    const open = simulated ? previewDeployment(reviewed) : (device, index) => openCodecSession(connect, {
-      ...(index ? credentials.nodes : primarySignIn), host: device.host,
-    }, { signal: controller.signal, enableDeployment: true });
-    return deployRoom({ reviewed, release, credentials, open, switchCertified, signal: controller.signal,
-      onProgress: record, ...(simulated ? { wait: async () => {} } : {}) });
+    return deployRoom({ reviewed, release, credentials, open: previewDeployment(reviewed), switchCertified,
+      signal: controller.signal, onProgress: record, wait: async () => {} });
   }
 
   try {
-    let result;
-    if (simulated || !navigator.locks) result = await runDeployment();
-    else {
-      result = await navigator.locks.request('blueprint-installation', { ifAvailable: true }, (lock) =>
-        lock ? runDeployment() : null);
-    }
-    if (!result) setStatus(outcome, 'failed', 'A deployment is already running in this browser. Return to Configuration and verify again after it finishes.');
-    else if (result.state === 'verified') setStatus(outcome, 'verified', simulated
-      ? 'Simulation complete. Split verified on all simulated codecs.'
-      : 'Split verified on every codec. Complete the post-install checks before handing over the room.');
+    const result = await runDeployment();
+    if (result.state === 'verified') setStatus(outcome, 'verified', 'Simulation complete. Split verified on all simulated codecs.');
     else setStatus(outcome, 'failed', (result.writeAttempted
       ? 'Deployment stopped after a write was attempted. Inspect the stages below and the codec Web UIs.'
       : 'Deployment stopped during preflight. No writes were attempted.') + ' Return to Configuration and verify the equipment again before retrying.');
@@ -515,7 +504,7 @@ deployDialog.addEventListener('close', async () => {
 for (const button of steps) {
   button.addEventListener('click', () => showPage(button.dataset.step));
 }
-byId('start-installation').addEventListener('click', () => {
+byId('start-preview').addEventListener('click', () => {
   completedPages.add('home');
   showPage('prerequisites');
 });
@@ -607,7 +596,7 @@ async function verifyEquipmentAndReview() {
       const credentials = configuration.credentials();
       const [nodes, switchCheck] = await Promise.all([
         Promise.all(settings.nodes.map((node) => verifyNodeCodec(connect, node, credentials.nodes, controller.signal))),
-        session.readSwitch(credentials.switch, codec.httpClientTrust),
+        session.readSwitch(credentials.switch, false),
       ]);
       results = { nodes, switch: switchCheck };
     }
@@ -735,7 +724,6 @@ function clearConnection(state, message, { keepUsername = false } = {}) {
   attempt = undefined;
   session?.close();
   session = undefined;
-  primaryCredentials = undefined;
   codec = null;
   previewCodec = null;
   previewEquipment = undefined;
@@ -866,7 +854,6 @@ codecForm.addEventListener('submit', async (event) => {
     const observations = await session.readChecks(topology.value === 'three-way');
     if (attempt !== controller) return;
     codec = observations;
-    primaryCredentials = { username, password };
     attempt = undefined;
     setStatus(codecStatus, 'verified', 'Primary Codec connected. Read-only checks complete.');
     renderConnectionControls();
@@ -965,7 +952,24 @@ releaseSelector.addEventListener('change', () => {
   void verifySelectedRelease();
 });
 
+const workflow = mountWorkflow({
+  root: byId('installer-workflow'), rail: byId('workflow-steps'), catalogUrl, connect, pagesPreview,
+  onExit: () => {
+    byId('preview-steps').hidden = false;
+    showPage('home');
+  },
+});
+byId('start-installation').addEventListener('click', () => {
+  clearConnection('', '');
+  for (const page of pages) page.hidden = true;
+  byId('home-actions').hidden = true;
+  byId('preview-steps').hidden = true;
+  window.scrollTo(0, 0);
+  workflow.start();
+});
+
 window.addEventListener('pagehide', () => {
+  if (workflow.active()) showPage('home');
   deploymentAttempt?.abort();
   clearConnection('', '');
   releaseCheck?.abort();

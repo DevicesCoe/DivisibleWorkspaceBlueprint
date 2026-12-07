@@ -1,0 +1,120 @@
+import { normalizeHost, normalizeSerial } from '../device.js';
+
+const base = new URL('https://webexapis.com/v1/');
+const knownTags = new Set(['dws', 'dws_blueprint', 'divisible_workspace_blueprint']);
+const text = (value) => typeof value === 'string' ? value.trim() : '';
+const texts = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [];
+
+export function hasBlueprintTag(device) {
+  return device.tags.some((tag) => knownTags.has(tag.trim().toLowerCase()));
+}
+
+function deviceRecord(record) {
+  const id = text(record?.id);
+  if (!id) return null;
+  const serial = normalizeSerial(text(record.serial));
+  const status = text(record.connectionStatus) || 'Unknown';
+  const permissions = texts(record.permissions);
+  const ip = text(record.ip);
+  let host;
+  try { host = normalizeHost(ip); } catch { /* No usable management address. */ }
+  const name = text(record.displayName) || serial || 'Unnamed Codec';
+  const product = text(record.product);
+  const tags = texts(record.tags);
+  const xapi = permissions.some((permission) => ['xapi', 'xapi:all'].includes(permission.toLowerCase()));
+  const online = ['connected', 'connected_with_issues', 'connected-with-issues', 'issues', 'online'].includes(status.toLowerCase());
+  return { id, serial, status, ip, host, name, product, tags, xapi, online,
+    selectable: Boolean(online && xapi && host && serial) };
+}
+
+function nextPage(link, current) {
+  const next = link?.match(/<([^>]+)>\s*;\s*rel="?next"?/i)?.[1];
+  return next ? new URL(next, current) : null;
+}
+
+export function createWebexApi(session) {
+  async function request(path, { body, method = 'GET', signal } = {}) {
+    const url = new URL(path, base);
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || url.username || url.password) {
+      throw new Error('Webex sent an invalid inventory continuation.');
+    }
+    const token = session.accessToken();
+    if (!token) throw new Error('Sign in to Webex again.');
+    const response = await fetch(url, {
+      method, redirect: 'error', cache: 'no-store', credentials: 'omit',
+      headers: { Authorization: 'Bearer ' + token, ...(body && {
+        'Content-Type': method === 'PATCH' ? 'application/json-patch+json' : 'application/json',
+      }) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
+    });
+    if (response.status === 401) session.clear('Webex access expired or was revoked. Sign in again.');
+    if (!response.ok) {
+      if (response.status === 403) throw new Error('Webex did not grant permission for this operation.');
+      if (response.status === 429) throw new Error('Webex is limiting requests. Wait before retrying.');
+      if (response.status === 401) throw new Error('Sign in to Webex again.');
+      throw new Error('Webex could not complete the operation.');
+    }
+    return response;
+  }
+
+  async function inventory(signal) {
+    const records = new Map();
+    const visited = new Set();
+    let partial = '';
+    let page = new URL('devices?max=100', base);
+    while (page) {
+      try {
+        if (visited.has(page.href) || visited.size >= 100 || page.pathname !== '/v1/devices') {
+          throw new Error('Inventory pagination could not be completed.');
+        }
+        visited.add(page.href);
+        const response = await request(page, { signal });
+        const result = await response.json();
+        if (!Array.isArray(result.items)) throw new Error('Webex returned an unreadable inventory page.');
+        for (const item of result.items) {
+          const device = deviceRecord(item);
+          if (device) records.set(device.id, device);
+        }
+        page = nextPage(response.headers.get('Link'), page);
+      } catch (error) {
+        if (!records.size || !session.accessToken() || signal?.aborted) throw error;
+        partial = 'Some device inventory is unavailable. Refresh to retry.';
+        break;
+      }
+    }
+    return { devices: [...records.values()].sort((a, b) => a.name.localeCompare(b.name)), partial };
+  }
+
+  async function command(id, name, arguments_, signal) {
+    const response = await request('xapi/command/' + name, {
+      method: 'POST', signal, body: { deviceId: id, arguments: arguments_ },
+    });
+    const data = await response.json();
+    if (!data?.result || typeof data.result !== 'object') throw new Error('The Codec did not confirm the command.');
+    return data.result;
+  }
+
+  async function deviceDetails(id, signal) {
+    const path = 'devices/' + encodeURIComponent(id);
+    const current = deviceRecord(await (await request(path, { signal })).json());
+    if (!current || current.id !== id) throw new Error('Could not verify the selected Webex device.');
+    return current;
+  }
+
+  async function addBlueprintTag(device, signal) {
+    const current = await deviceDetails(device.id, signal);
+    const path = 'devices/' + encodeURIComponent(device.id);
+    if (hasBlueprintTag(current)) return current;
+    await request(path, { method: 'PATCH', signal, body: [{
+      op: 'add', path: 'tags', value: ['dws'],
+    }] });
+    const updated = await deviceDetails(device.id, signal);
+    if (!updated || !hasBlueprintTag(updated) || !current.tags.every((tag) => updated.tags.includes(tag))) {
+      throw new Error('Webex did not confirm that the tag was added and existing tags were retained.');
+    }
+    return updated;
+  }
+
+  return { inventory, command, deviceDetails, addBlueprintTag };
+}

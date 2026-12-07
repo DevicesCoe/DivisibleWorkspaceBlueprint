@@ -1,3 +1,4 @@
+import { logEntries } from './deployment-evidence.js';
 import { baselineEvidence } from './prerequisites.js';
 
 const CONNECTION_RECOVERY =
@@ -113,6 +114,9 @@ export function openCodecSession(connect, { host, username, password }, {
         readActiveCalls: () => read(() => xapi.status.get('SystemUnit State NumberOfActiveCalls'), count),
         readChecks: (threeWay = false) => readCodecChecks(xapi, read, threeWay),
         readNodeChecks: () => collectReads({ ...codecInventory(xapi, read), ...baselineReads(xapi, read) }),
+        readMacroInventory: () => read(() => xapi.command('Macros Macro Get', { Content: 'False' }), macroInventory),
+        readSetting: (path) => read(() => xapi.config.get(path), scalarText),
+        catalystRequest: (method, path, credentials, body) => catalystRequest(xapi, read, method, path, credentials, body),
         readSwitch: (credentials, allowInsecure) => readSwitch(xapi, read, credentials, allowInsecure),
         ...(enableDeployment ? deploymentOperations(xapi, read) : {}),
       });
@@ -142,8 +146,11 @@ function deploymentOperations(xapi, read) {
     }),
     setMacroActive: (name, active) => write(() => xapi.command('Macros Macro ' + (active ? 'Activate' : 'Deactivate'), { Name: name })),
     saveMacro: (name, source) => write(() => xapi.command('Macros Macro Save', { Name: name, Overwrite: 'True', Transpile: 'False' }, source)),
-    readSetting: (path) => read(() => xapi.config.get(path), scalarText),
     setSetting: (path, value) => write(() => xapi.config.set(path, value)),
+    readMacroLogs: (offset = 0) => read(() => xapi.command('Macros Log Get', { Offset: offset }), logEntries),
+    requestSplit: (peripheral) => write(() => xapi.command('UserInterface Extensions Widget Action', {
+      WidgetId: 'dws_split', Type: 'released', Value: '', Origin: 'Controller', ...(peripheral && { PeripheralId: peripheral }),
+    })),
     restartRuntime: () => write(() => xapi.command('Macros Runtime Restart')),
     runtimeRunning: () => read(() => xapi.command('Macros Runtime Status'), (result) => {
       const value = scalarText(result?.RuntimeStatus ?? result?.Runtime ?? result?.State ?? result?.Status ?? result);
@@ -349,6 +356,24 @@ export async function verifyNodeCodec(connect, node, credentials, signal) {
     signal?.removeEventListener('abort', close);
     close();
   }
+}
+
+async function catalystRequest(xapi, read, method, path, credentials, body) {
+  const authorization = basicToken(credentials);
+  const params = {
+    Url: 'https://169.254.1.254/restconf/' + path,
+    Header: ['Accept: application/yang-data+json', 'Authorization: Basic ' + authorization],
+    AllowInsecureHTTPS: 'False',
+    ResultBody: 'PlainText',
+    ResponseSizeLimit: 32_768,
+    Timeout: 5,
+  };
+  if (body !== undefined) params.Header.push('Content-Type: application/yang-data+json');
+  return read(() => body === undefined
+    ? xapi.command('HttpClient ' + method, params)
+    : xapi.command('HttpClient ' + method, params, body), (result) => ({
+    status: Number(scalar(result?.StatusCode)), body: scalar(result?.Body),
+  }));
 }
 
 async function readSwitch(xapi, read, { username, password }, allowInsecure) {
