@@ -1,4 +1,5 @@
 import ciscoLogo from './assets/cisco-logo.png';
+import bookingNavigatorImage from './assets/cisco-room-navigator-wall.png';
 import teamsLogo from './assets/microsoft-teams.svg';
 import { checkMacroCapacity } from './capacity.js';
 import { inspectCatalyst, persistCatalyst } from './catalyst.js';
@@ -79,6 +80,20 @@ function roomDiagram(roomCount) {
   for (let room = 1; room < roomCount; room += 1) {
     const x = 2.5 + 93 * room / roomCount;
     diagram.append(svgNode('line', { x1: x, x2: x, y1: 3, y2: 49 }));
+  }
+  return diagram;
+}
+
+function switchDiagram(portCount) {
+  const diagram = svgNode('svg', { viewBox: '0 0 138 42', class: 'architecture-switch-diagram', 'aria-hidden': 'true' });
+  diagram.append(svgNode('rect', { x: 1.5, y: 1.5, width: 135, height: 39, rx: 4 }));
+  const columns = portCount / 2;
+  const firstPort = (138 - (columns * 10 - 2)) / 2;
+  for (const y of [10, 24]) {
+    for (let port = 0; port < columns; port += 1) {
+      const x = firstPort + port * 10;
+      diagram.append(svgNode('path', { class: 'switch-port', d: 'M' + x + ' ' + y + 'h8v5h-1.5v2h-5v-2h-1.5z' }));
+    }
   }
   return diagram;
 }
@@ -484,24 +499,47 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       },
     ], room.experience, { cards: true }));
 
-    const hardware = el('div', '', 'architecture-hardware');
-    const switchModel = select([['', 'Select the Catalyst model'], ...supportedSwitches(room.topology)], room.switchModel);
+    const booking = el('label', '', 'architecture-option architecture-booking');
+    const imageFrame = el('span', '', 'architecture-booking-image');
+    const image = el('img');
+    image.src = bookingNavigatorImage;
+    image.alt = '';
+    imageFrame.append(image);
+    const bookingDetails = el('span', '', 'architecture-option-content');
+    const bookingTitle = el('span', 'Booking Navigator', 'architecture-option-title');
+    bookingTitle.id = 'booking-navigator-title';
+    const bookingDescription = el('span', 'Include a wall-mounted Cisco Room Navigator for room bookings.', 'architecture-option-description');
+    bookingDescription.id = 'booking-navigator-description';
+    bookingDetails.append(bookingTitle, bookingDescription);
     const scheduler = input('checkbox');
+    scheduler.id = 'booking-navigator';
     scheduler.checked = room.schedulerPanels;
-    const booking = label('This installation includes a Booking Navigator', scheduler);
-    booking.className = 'scheduler-toggle';
-    hardware.append(label('Catalyst switch', switchModel), booking);
-    panel.append(hardware);
-    switchModel.addEventListener('change', () => {
-      room.switchModel = switchModel.value;
-      clearScope();
-      render();
-    });
+    scheduler.setAttribute('aria-labelledby', bookingTitle.id);
+    scheduler.setAttribute('aria-describedby', bookingDescription.id);
     scheduler.addEventListener('change', () => {
       room.schedulerPanels = scheduler.checked;
       clearScope();
       render();
+      document.getElementById(scheduler.id)?.focus({ preventScroll: true });
     });
+    booking.append(imageFrame, bookingDetails, scheduler);
+    panel.append(booking);
+
+    const switchOptions = supportedSwitches(room.topology).map(([model]) => {
+      const ports = Number(model.match(/-(\d+)P$/)[1]);
+      return { value: model, name: model, description: ports + ' ports', visual: switchDiagram(ports) };
+    });
+    const switchGroup = architectureGroup('Catalyst switch', 'catalyst-switch', switchOptions, room.switchModel, {
+      cards: true,
+      onChange: (model) => {
+        room.switchModel = model;
+        clearScope();
+        render();
+        document.getElementById('catalyst-switch-' + model)?.focus({ preventScroll: true });
+      },
+    });
+    switchGroup.classList.add('architecture-switch-group');
+    panel.append(switchGroup);
   }
 
   async function verifySelected(signal) {
