@@ -1,7 +1,7 @@
 import { checkMacroCapacity } from './capacity.js';
 import { inspectCatalyst, persistCatalyst } from './catalyst.js';
 import { applyCodecCorrections, codecReady, inspectCodec } from './codec-validation.js';
-import { codecModel, normalizeSerial, openCodecSession } from './device.js';
+import { codecModel, normalizeHost, normalizeSerial, openCodecSession } from './device.js';
 import { deployRoom } from './deploy.js';
 import { observeRoomState, roomStateScenarios } from './deployment-evidence.js';
 import { roomPlan } from './plan.js';
@@ -11,6 +11,15 @@ import { inspectAccounts, provisionAccounts } from './webex/accounts.js';
 import { createWebexApi, hasBlueprintTag } from './webex/api.js';
 import { createWebexSession } from './webex/oauth.js';
 
+const homeStage = -2;
+const choiceStage = -1;
+const architectureStage = 0;
+const webexSignInStage = 1;
+const accountCheckStage = 2;
+const localSignInStage = 3;
+const validationStage = 5;
+const deploymentIndex = 7;
+const sharedStages = [localSignInStage, 4, validationStage, 6, deploymentIndex];
 const stageNames = [
   'Room Architecture', 'Webex Sign-In', 'Local administrator accounts', 'Local Sign-In',
   'Component Confirmation', 'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
@@ -84,7 +93,8 @@ function credentialFields(container, labelText, defaultUsername = '') {
 
 export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, onExit }) {
   let active = false;
-  let stage = 0;
+  let stage = choiceStage;
+  let mode;
   let busy;
   let notice = '';
   let failed = false;
@@ -93,6 +103,8 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   let releaseTag = '';
   let room = { topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: 'cloud' };
   let inventory;
+  let localDraft = [];
+  let localScope = [];
   let query = '';
   let assignments = [];
   let accounts;
@@ -119,24 +131,30 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     brokerUrl: import.meta.env.VITE_WEBEX_TOKEN_BROKER,
     redirects: (import.meta.env.VITE_WEBEX_REDIRECT_URIS ?? '').split(',').map((uri) => uri.trim()),
   }, (reason) => {
-    if (!active) return;
-    const testWasRunning = stage === 7 && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length;
+    if (!active || mode !== 'cloud') return;
+    const testWasRunning = stage === deploymentIndex && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length;
     busy?.abort();
     busy = undefined;
     clearScope();
     inventory = undefined;
-    if (stage > 1) stage = 1;
+    if (stage > webexSignInStage) stage = webexSignInStage;
     notice = reason + (testWasRunning ? ' Use the Primary Room Navigator to return the room to Split.' : '');
     failed = true;
     render();
   });
   const api = createWebexApi(webex);
   const count = () => room.topology === 'three-way' ? 3 : 2;
-  const scope = () => assignments.map((id) => inventory?.devices.find((device) => device.id === id));
+  const cloudScope = () => assignments.map((id) => inventory?.devices.find((device) => device.id === id));
+  const scope = () => mode === 'cloud' ? cloudScope() : localScope;
+  const route = () => [
+    homeStage, choiceStage, architectureStage,
+    ...(mode === 'cloud' ? [webexSignInStage, accountCheckStage] : []),
+    ...sharedStages,
+  ];
   const devices = () => scope().map((device, i) => ({ ...device, model: modelChoices[i] }));
   const canWrite = () => !pagesPreview && catalog?.fixture === false;
   const completeScope = () => {
-    const selected = scope();
+    const selected = cloudScope();
     return selected.length === count() && selected.every((device) => device?.selectable) &&
       ['id', 'serial', 'host'].every((key) => new Set(selected.map((device) => device[key])).size === count());
   };
@@ -167,6 +185,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   function disconnect() {
     sessions.forEach((session) => session?.close());
     sessions = [];
+    localScope = [];
     signInResults = [];
     clearComponents();
   }
@@ -181,21 +200,31 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
 
   function clearScope() {
     assignments = [];
+    localScope = [];
+    localDraft = [];
     resetEvidence();
+  }
+
+  function resetRoute() {
+    webex.clear();
+    clearScope();
+    inventory = undefined;
+    query = '';
+    mode = undefined;
+    notice = '';
+    failed = false;
   }
 
   function end() {
     active = false;
     busy?.abort();
     busy = undefined;
-    webex.clear();
-    clearScope();
-    inventory = undefined;
-    query = '';
-    stage = 0;
-    notice = '';
+    resetRoute();
+    stage = choiceStage;
     root.hidden = true;
     rail.hidden = true;
+    root.replaceChildren();
+    rail.replaceChildren();
   }
 
   function button(text, action, { disabled = false, primary = false } = {}) {
@@ -227,9 +256,15 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     }
   }
 
+  function canVisit(index, done) {
+    const path = route();
+    const position = path.indexOf(index);
+    return position >= 0 && (index < 0 || (mode && path.slice(2, position).every((step) => done[step])));
+  }
+
   function go(index) {
-    if (busy || !active) return;
-    if (stage === 7 && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length) {
+    if (busy || !active || !canVisit(index, completion())) return;
+    if (stage === deploymentIndex && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length) {
       notice = 'Return the room to Split and verify the state before leaving this test.';
       failed = true;
       render();
@@ -237,20 +272,23 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     }
     notice = '';
     failed = false;
-    if (index < 0) {
+    if (index === homeStage) {
       end();
       onExit();
-    } else {
-      stage = index;
-      render(true);
+      return;
     }
+    if (index === choiceStage) resetRoute();
+    stage = index;
+    window.scrollTo(0, 0);
+    render(true);
   }
 
   function completion() {
+    const cloud = mode === 'cloud';
     return [
       Boolean(release && room.switchModel),
-      Boolean(webex.accessToken() && completeScope()),
-      Boolean(accounts?.length === count() && accounts.every(({ ready }) => ready)),
+      cloud && Boolean(webex.accessToken() && completeScope()),
+      cloud && Boolean(accounts?.length === count() && accounts.every(({ ready }) => ready)),
       Boolean(sessions.length === count() && sessions.every(Boolean)),
       devices().length === count() && devices().every(({ model }) => models.includes(model)) &&
         Boolean(confirmations.wiring && confirmations.usb && (!room.schedulerPanels || confirmations.navigator)),
@@ -258,6 +296,34 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       Boolean(switchSaved),
       testStep >= roomStateScenarios(count() === 3).length && results.every(({ good }) => good),
     ];
+  }
+
+  function chooseWorkflow(picked) {
+    resetRoute();
+    mode = picked;
+    room = {
+      topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false,
+      registration: mode === 'cloud' ? 'cloud' : 'premise',
+    };
+    go(architectureStage);
+    if (!catalog) loadCatalog();
+    else if (!release && releaseTag) verifyArchitectureRelease();
+  }
+
+  function workflowChoice() {
+    const cards = el('div', '', 'workflow-choices');
+    for (const [value, title, description] of [
+      ['cloud', 'Cloud Workflow', 'Sign in to Webex Control Hub to select Codecs and check local administrator accounts.'],
+      ['local', 'Local Workflow', 'Enter the Codec addresses and sign in directly with local administrator credentials.'],
+    ]) {
+      const card = button('', () => chooseWorkflow(value));
+      card.className = 'workflow-choice';
+      card.append(el('span', title, 'workflow-choice-title'), el('span', description, 'workflow-choice-description'),
+        el('span', '→', 'workflow-choice-arrow'));
+      card.lastChild.setAttribute('aria-hidden', 'true');
+      cards.append(card);
+    }
+    root.append(cards);
   }
 
   function confirmAction(title, lines, action) {
@@ -353,7 +419,8 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   function webexStage(panel) {
     if (!webex.accessToken()) {
       panel.append(el('p', webex.configured
-        ? 'Sign in to discover the Codecs in Control Hub.' : 'Webex Sign-In is unavailable for this installer address.'));
+        ? 'Sign in to discover the Codecs in Control Hub.'
+        : 'Webex Sign-In is unavailable for this installer address. Return to Choose workflow to use Local Workflow.'));
       if (webex.configured) panel.append(button('Sign in to Webex', () => void run('Waiting for Webex Sign-In…', async () => {
         await webex.signIn();
         notice = '';
@@ -427,10 +494,10 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   function credentialsFor(panel, title, hints = []) {
     const read = accountMode === 'common'
       ? [credentialFields(panel, title + ' for all Codecs', hints[0])]
-      : scope().map((device, i) => credentialFields(panel, role(i) + ' · ' + device.name, hints[i]));
+      : Array.from({ length: count() }, (_, i) => credentialFields(panel, role(i) + ' administrator', hints[i]));
     return () => {
       const captured = read.map((get) => get());
-      const credentials = accountMode === 'common' ? scope().map(() => captured[0]) : captured;
+      const credentials = accountMode === 'common' ? Array.from({ length: count() }, () => captured[0]) : captured;
       if (credentials.some(({ username, password }) => !username || username.includes(':') || !password)) {
         throw new Error('Enter a username without a colon and a password for every selected Codec.');
       }
@@ -444,6 +511,18 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       failed = true;
       render();
     }
+  }
+
+  function credentialMode(panel, { disabled = false } = {}) {
+    const modeField = select([['common', 'Common account'], ['distinct', 'Distinct accounts']], accountMode);
+    modeField.disabled = disabled;
+    modeField.addEventListener('change', () => {
+      accountMode = modeField.value;
+      usernames = [];
+      disconnect();
+      render();
+    });
+    panel.append(label('Credentials to use for Local Sign-In', modeField));
   }
 
   function accountStage(panel) {
@@ -466,14 +545,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       });
     }
 
-    const mode = select([['common', 'Common account'], ['distinct', 'Distinct accounts']], accountMode);
-    mode.addEventListener('change', () => {
-      accountMode = mode.value;
-      usernames = [];
-      disconnect();
-      render();
-    });
-    panel.append(label('Credentials to use for Local Sign-In', mode));
+    credentialMode(panel);
     if (!canWrite()) return;
     const provisioning = el('details');
     provisioning.append(el('summary', 'Create local administrator accounts'));
@@ -497,57 +569,113 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     panel.append(provisioning);
   }
 
+  function codecTargets(panel, connected) {
+    const cloud = mode === 'cloud';
+    const current = scope();
+    const fields = Array.from({ length: count() }, (_, i) => {
+      const target = cloud ? current[i] : (localDraft[i] ?? {});
+      const host = input('text', target?.host);
+      const serial = input('text', target?.serial);
+      host.readOnly = serial.readOnly = cloud || connected;
+      host.autocapitalize = 'none';
+      serial.autocapitalize = 'characters';
+      if (!cloud) {
+        const remember = () => { localDraft[i] = { host: host.value, serial: serial.value }; };
+        host.addEventListener('input', remember);
+        serial.addEventListener('input', remember);
+      }
+      const group = el('fieldset', '', 'codec-settings');
+      const title = [role(i), cloud ? target?.name : ''].filter(Boolean).join(' · ');
+      const inputs = el('div', '', 'configuration-fields');
+      inputs.append(label(role(i) + ' hostname or IP address', host),
+        label(role(i) + ' expected serial number', serial));
+      group.append(el('legend', title), inputs);
+      if (signInResults[i]) group.append(el('p', signInResults[i], 'field-note'));
+      panel.append(group);
+      return { host, serial };
+    });
+    return () => {
+      if (cloud) return current;
+      const targets = fields.map(({ host, serial }, i) => {
+        let address;
+        try { address = normalizeHost(host.value); }
+        catch { throw new Error('Enter a valid hostname or IP address for ' + role(i) + '.'); }
+        const expected = normalizeSerial(serial.value);
+        if (!expected) throw new Error('Enter the expected serial number for ' + role(i) + '.');
+        return { host: address, serial: expected, name: address };
+      });
+      if (new Set(targets.map(({ host }) => host)).size !== targets.length ||
+          new Set(targets.map(({ serial }) => serial)).size !== targets.length) {
+        throw new Error('Each Codec needs a distinct address and serial number.');
+      }
+      return targets;
+    };
+  }
+
+  async function connectScope(targets, credentials, signal) {
+    disconnect();
+    const interrupted = new Set();
+    const opened = await Promise.all(targets.map(async (target, i) => {
+      let session;
+      try {
+        session = await openCodecSession(connect, { ...credentials[i], host: target.host }, {
+          signal, enableDeployment: canWrite(),
+          onDisconnect: () => {
+            interrupted.add(i);
+            if (!active || sessions[i] !== session) return;
+            const returningFromTest = stage === deploymentIndex && testStep >= 0 &&
+              testStep < roomStateScenarios(count() === 3).length;
+            busy?.abort();
+            busy = undefined;
+            disconnect();
+            stage = localSignInStage;
+            notice = role(i) + ' disconnected. Sign in to the selected Codecs again.' +
+              (returningFromTest ? ' Use the Primary Room Navigator to return the room to Split.' : '');
+            failed = true;
+            render(true);
+          },
+        });
+        const [serial, macros] = await Promise.all([session.readIdentity(), session.readMacroInventory()]);
+        if (signal.aborted || !serial || normalizeSerial(serial) !== target.serial) {
+          session.close();
+          return { message: 'Observed serial did not match the expected serial.' };
+        }
+        if (!macros) {
+          session.close();
+          return { message: 'Serial matched, but administrator macro access could not be verified.' };
+        }
+        return { session, message: 'Serial and administrator access verified.' };
+      } catch {
+        session?.close();
+        return { message: 'Could not sign in. Check network access, certificate trust and credentials.' };
+      }
+    }));
+    const verified = !interrupted.size && opened.every(({ session }) => Boolean(session));
+    if (signal.aborted || !verified) opened.forEach(({ session }) => session?.close());
+    if (signal.aborted) return;
+    sessions = verified ? opened.map(({ session }) => session) : [];
+    signInResults = opened.map(({ message }, i) => interrupted.has(i) ? 'Connection was lost. Reconnect and try again.' : message);
+    if (mode === 'local') localScope = verified ? targets : [];
+    notice = verified ? 'All selected Codec identities verified.' : 'Resolve the Codec connection issues and retry.';
+    failed = !verified;
+  }
+
   function localStage(panel) {
     panel.append(el('p', 'Connect to each Codec over the local network. Trust its HTTPS certificate in the Codec Web UI and allow browser local network access if prompted.'));
-    const targets = scope();
-    panel.append(list(targets.map((device, i) => role(i) + ' · ' + device.name + ' · ' + device.host + ' · ' +
-      (signInResults[i] || 'Awaiting verification'))));
+    const connected = sessions.length > 0;
+    const targets = codecTargets(panel, connected);
+    if (connected) {
+      panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));
+      return;
+    }
+    credentialMode(panel);
     const read = credentialsFor(panel, 'Local administrator', usernames);
-    panel.append(button('Connect and verify serial numbers', () => takeCredentials(read, (credentials) => {
-      void run('Connecting to each selected Codec…', async (signal) => {
-        disconnect();
-        const opened = await Promise.all(targets.map(async (target, i) => {
-          let session;
-          try {
-            session = await openCodecSession(connect, { ...credentials[i], host: target.host }, {
-              signal, enableDeployment: canWrite(),
-              onDisconnect: () => {
-                if (!active || sessions[i] !== session) return;
-                busy?.abort();
-                busy = undefined;
-                disconnect();
-                stage = 3;
-                notice = role(i) + ' disconnected. Sign in to the selected Codecs again.';
-                failed = true;
-                render(true);
-              },
-            });
-            const [serial, macros] = await Promise.all([session.readIdentity(), session.readMacroInventory()]);
-            if (signal.aborted || !serial || normalizeSerial(serial) !== target.serial) {
-              session.close();
-              return { message: 'Observed serial did not match the selected Codec.' };
-            }
-            if (!macros) {
-              session.close();
-              return { message: 'Serial matched, but administrator macro access could not be verified.' };
-            }
-            return { session, message: 'Serial and administrator access verified.' };
-          } catch {
-            session?.close();
-            return { message: 'Could not sign in. Check network access, certificate trust and credentials.' };
-          }
-        }));
-        if (signal.aborted) {
-          opened.forEach(({ session }) => session?.close());
-          return;
-        }
-        sessions = opened.map(({ session }) => session);
-        signInResults = opened.map(({ message }) => message);
-        notice = sessions.every(Boolean) ? 'All selected Codec identities verified.' : 'Resolve the highlighted Codec connections and retry.';
-        failed = !sessions.every(Boolean);
-      });
+    panel.append(button('Connect and verify serial numbers', () => takeCredentials(() => {
+      const devices = targets();
+      return { devices, credentials: read() };
+    }, ({ devices, credentials }) => {
+      void run('Connecting to each selected Codec…', (signal) => connectScope(devices, credentials, signal));
     }), { primary: true }));
-    if (sessions.some(Boolean)) panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));
   }
 
   function componentStage(panel) {
@@ -645,7 +773,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   function switchStage(panel) {
     const items = prerequisites({ ...room, prerequisiteRef: release.prerequisiteRef });
     const file = items.find(({ id }) => id === 'switch-usb').links[0];
-    const guide = installationGuide('cloud', release.prerequisiteRef);
+    const guide = installationGuide(room.registration, release.prerequisiteRef);
     panel.append(el('p', 'Verify the running Catalyst configuration here after USB provisioning. If provisioning is still needed, follow the installation guide with the Codecs off, then reconnect the Codecs and return here.'));
     panel.append(link(file.label, file.href), el('br'), link(guide.label, guide.href));
     const check = input('checkbox');
@@ -750,7 +878,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
         if (!fresh.every(codecReady)) {
           validations = fresh;
           clearSwitch();
-          stage = 5;
+          stage = validationStage;
           throw new Error('Codec validation changed. Review the new readings before deploying.');
         }
         const reviewed = { target: devices()[0], room: { ...room }, settings, primary: fresh[0].observed,
@@ -775,26 +903,27 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       testStep = -1;
       results = [];
       const reverified = await verifySelected(signal);
-      const current = completion();
-      if (!current.slice(0, 7).every(Boolean) || !usbInstalled || reviewed.release !== release ||
+      if (!canVisit(deploymentIndex, completion()) || !usbInstalled || reviewed.release !== release ||
           JSON.stringify(reviewed.room) !== JSON.stringify(room)) {
         throw new Error('Installation evidence changed. Review the affected stages before deploying.');
       }
-      const targets = scope();
-      const currentScope = await Promise.all(targets.map(({ id }) => api.deviceDetails(id, signal)));
-      signal.throwIfAborted();
-      if (currentScope.some((device, i) => !device.selectable ||
-          device.serial !== targets[i].serial || device.host !== targets[i].host)) {
-        clearScope();
-        inventory = undefined;
-        stage = 1;
-        throw new Error('The Webex Device Scope changed. Fetch the inventory and select the Codecs again.');
+      if (mode === 'cloud') {
+        const targets = scope();
+        const currentScope = await Promise.all(targets.map(({ id }) => api.deviceDetails(id, signal)));
+        signal.throwIfAborted();
+        if (currentScope.some((device, i) => !device.selectable ||
+            device.serial !== targets[i].serial || device.host !== targets[i].host)) {
+          clearScope();
+          inventory = undefined;
+          stage = webexSignInStage;
+          throw new Error('The Webex Device Scope changed. Fetch the inventory and select the Codecs again.');
+        }
       }
       const fresh = await readCodecs(signal);
       if (!fresh.every(codecReady)) {
         validations = fresh;
         clearSwitch();
-        stage = 5;
+        stage = validationStage;
         throw new Error('Codec Validation changed. Review the new readings before deploying.');
       }
       const connections = [...sessions];
@@ -850,7 +979,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
           if (!idle) throw new Error('Every selected Codec must report idle and Split before Combine/Split testing.');
           notice = 'The room is idle and Split.';
         });
-        if (idle && active && stage === 7 && installed && !busy) {
+        if (idle && active && stage === deploymentIndex && installed && !busy) {
           confirmAction('Begin the Combine and Split functional test?', [
             'Use Room Controls on the Primary Room Navigator to exercise each scenario.',
             'Check room audio and video on site and verify each state here before continuing.',
@@ -933,20 +1062,63 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
 
   const renderStage = [architecture, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
 
+  function railStep(index, name, done) {
+    const item = el('li', '', 'workflow-rail-step');
+    if (stage === index) item.setAttribute('aria-current', 'step');
+    if ((index < stage && index < 0) || (index >= 0 && done[index])) item.classList.add('step-complete');
+    const step = button(name, () => go(index), { disabled: index === stage || !canVisit(index, done) });
+    const glyph = index < 0 ? (index < stage ? '✓' : '•') : (done[index] ? '✓' : String(index + 1));
+    const number = el('span', glyph, 'step-number');
+    number.setAttribute('aria-hidden', 'true');
+    step.prepend(number);
+    item.append(step);
+    return item;
+  }
+
+  function signInBranch(done) {
+    const fork = el('li', '', 'workflow-fork');
+    const junction = el('div', 'Sign In', 'workflow-junction');
+    const lanes = el('div', '', 'workflow-lanes');
+    const cloud = el('div', '', 'workflow-lane workflow-lane-cloud');
+    const local = el('div', '', 'workflow-lane workflow-lane-local');
+    const cloudSteps = el('ol');
+    cloudSteps.append(railStep(webexSignInStage, stageNames[webexSignInStage], done),
+      railStep(accountCheckStage, stageNames[accountCheckStage], done));
+    cloud.append(el('span', 'Cloud', 'workflow-lane-label'), cloudSteps);
+    local.append(el('span', 'Local', 'workflow-lane-label'));
+    lanes.append(cloud, local);
+    fork.append(junction, lanes);
+    fork.dataset.route = mode;
+    return fork;
+  }
+
+  function renderRail(done) {
+    const steps = el('ol', '', 'workflow-track');
+    steps.append(railStep(homeStage, 'Home', done), railStep(choiceStage, 'Choose workflow', done));
+    if (mode) {
+      steps.append(railStep(architectureStage, stageNames[architectureStage], done), signInBranch(done));
+      for (const index of sharedStages) steps.append(railStep(index, stageNames[index], done));
+    }
+    rail.replaceChildren(steps);
+  }
+
   function render(focus = false) {
     if (!active) return;
     const done = completion();
     if (!active) return;
     root.replaceChildren();
-    const heading = el('h1', stageNames[stage]);
+    const heading = el('h1', stage === choiceStage ? 'Choose an installation workflow' : stageNames[stage]);
     heading.tabIndex = -1;
     const header = el('div', '', 'page-heading');
     header.append(heading);
-    if (stage > 1) {
-      const cloud = button('Review Webex Sign-In', () => go(1));
-      header.append(el('p', 'Webex signed in · ' + release.tag), cloud);
-    }
     root.append(header);
+    renderRail(done);
+    if (stage === choiceStage) {
+      workflowChoice();
+      if (focus) heading.focus();
+      return;
+    }
+
     const panel = el('div', '', 'panel workflow-panel');
     renderStage[stage](panel);
     const message = el('p', notice, 'status');
@@ -955,35 +1127,18 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     message.dataset.state = failed ? 'failed' : '';
     panel.append(message);
     const actions = el('div', '', 'page-actions');
-    actions.append(button('Back', () => go(stage - 1)));
-    if (stage < stageNames.length - 1) {
-      actions.append(button('Continue', () => go(stage + 1), { primary: true, disabled: !done[stage] }));
+    const path = route();
+    const position = path.indexOf(stage);
+    const next = path[position + 1];
+    actions.append(button('Back', () => go(path[position - 1])));
+    if (next !== undefined) {
+      actions.append(button('Continue', () => go(next), { primary: true, disabled: !canVisit(next, done) }));
     } else if (done[stage]) {
-      actions.append(button('Finish and return Home', () => go(-1), { primary: true }));
+      actions.append(button('Finish and return Home', () => go(homeStage), { primary: true }));
     }
     panel.append(actions);
     if (busy) for (const element of panel.querySelectorAll('input, select, button')) element.disabled = true;
     root.append(panel);
-
-    const steps = ['Home', ...stageNames];
-    const ol = el('ol');
-    steps.forEach((name, i) => {
-      const index = i - 1;
-      const item = el('li');
-      if (stage === index) item.setAttribute('aria-current', 'step');
-      if (index < stage && (index < 0 || done[index])) item.classList.add('step-complete');
-      const step = button(name, () => go(index), {
-        disabled: index === stage || (index > stage && !done.slice(0, index).every(Boolean)),
-      });
-      if (index >= 0) {
-        const number = el('span', done[index] ? '✓' : String(i), 'step-number');
-        number.setAttribute('aria-hidden', 'true');
-        step.prepend(number);
-      }
-      item.append(step);
-      ol.append(item);
-    });
-    rail.replaceChildren(ol);
     if (focus) heading.focus();
   }
 
@@ -992,7 +1147,6 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     root.hidden = false;
     rail.hidden = false;
     render(true);
-    if (!catalog) loadCatalog();
   }
 
   return { start, end, active: () => active };

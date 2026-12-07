@@ -15,7 +15,7 @@
         <img class="room-mark" src="./src/site-icon.png" width="22" height="22" alt="">
         <span>Divisible Workspace Blueprint</span>
       </header>
-      <nav id="preview-steps" class="installation-steps" aria-label="Installation progress">
+      <nav id="preview-steps" class="installation-steps" aria-label="Installation progress" hidden>
         <ol>
           <li aria-current="step">
             <button type="button" data-step="home" disabled><span class="step-number" aria-hidden="true">1</span>Home</button>
@@ -31,22 +31,22 @@
           </li>
         </ol>
       </nav>
-      <nav id="workflow-steps" class="installation-steps" aria-label="Installation progress" hidden></nav>
+      <nav id="workflow-steps" class="installation-steps workflow-rail" aria-label="Installation progress" hidden></nav>
     </aside>
 
     <main id="main" class="frame" tabindex="-1">
       <section class="installer-page home-page" data-page="home" aria-labelledby="home-heading">
         <div class="page-heading">
           <h1 id="home-heading" tabindex="-1">Divisible Workspace Blueprint Installer</h1>
-          <p id="pages-preview-note" class="status" hidden>Read-only preview. You can check the equipment and review proposed changes. Use the on-device Setup Wizard to install while web deployment is being validated.</p>
-          <p>Prepare a Two Way or Three Way room with the Divisible Workspace Blueprint. Certify the prerequisites, verify the Primary Codec, and configure the room before reviewing deployment.</p>
+          <p id="pages-preview-note" class="status" hidden>Read-only preview. You can inspect the Codecs and Catalyst switch. Use the on-device Setup Wizard to install while web deployment is being validated.</p>
+          <p>Set up a Two Way or Three Way room with the Divisible Workspace Blueprint. Start with Webex Control Hub or sign in directly to the Codecs on your local network.</p>
         </div>
 
         <div class="panel home-panel">
           <h2>Before you start</h2>
           <ul class="home-list">
             <li>Have the room wiring and switch details on hand.</li>
-            <li>Gather the codec addresses, the Primary Codec serial number, and an administrator account.</li>
+            <li>Have local administrator access to each Codec. For local setup, gather each Codec’s address and serial number.</li>
             <li>Use a computer that can reach the codecs on their management network.</li>
           </ul>
           <p class="home-wizard">You can also install the Blueprint through the on-device Setup Wizard.</p>
@@ -332,7 +332,6 @@
       <div class="page-bottom">
         <div id="home-actions" class="page-actions home-actions">
           <button id="start-installation" type="button" class="primary">Start installation</button>
-          <button id="start-preview" type="button">Equipment preview</button>
         </div>
         <footer class="site-footer">
           <span>© <span id="footer-year">2026</span> Cisco Systems Inc || Created by the COE Team · Installer version <span id="footer-version"></span></span>

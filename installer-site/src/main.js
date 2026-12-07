@@ -61,13 +61,11 @@ function renderSteps() {
 
 function showPage(name) {
   if (deploymentAttempt) return;
-  if (workflow?.active()) {
-    workflow.end();
-    byId('preview-steps').hidden = false;
-  }
+  if (workflow?.active()) workflow.end();
   const index = pages.findIndex((page) => page.dataset.page === name);
   if (index < 0) return;
   currentPage = name;
+  byId('preview-steps').hidden = name === 'home';
   for (const [position, page] of pages.entries()) {
     page.hidden = position !== index;
   }
@@ -504,10 +502,6 @@ deployDialog.addEventListener('close', async () => {
 for (const button of steps) {
   button.addEventListener('click', () => showPage(button.dataset.step));
 }
-byId('start-preview').addEventListener('click', () => {
-  completedPages.add('home');
-  showPage('prerequisites');
-});
 pages[1].querySelector('[data-next]').addEventListener('click', () => {
   const message = incompletePrerequisites();
   setStatus(prerequisiteFeedback, 'failed', message);
@@ -954,10 +948,7 @@ releaseSelector.addEventListener('change', () => {
 
 const workflow = mountWorkflow({
   root: byId('installer-workflow'), rail: byId('workflow-steps'), catalogUrl, connect, pagesPreview,
-  onExit: () => {
-    byId('preview-steps').hidden = false;
-    showPage('home');
-  },
+  onExit: () => showPage('home'),
 });
 byId('start-installation').addEventListener('click', () => {
   clearConnection('', '');
