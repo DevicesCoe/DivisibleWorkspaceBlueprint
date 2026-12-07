@@ -266,24 +266,45 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       step === choiceStage ? Boolean(mode) : done[step]);
   }
 
-  function go(index) {
-    if (busy || !active || !canVisit(index, completion())) return;
+  function showStage(index) {
+    notice = '';
+    failed = false;
+    stage = index;
+    window.scrollTo(0, 0);
+    render(true);
+  }
+
+  function nextStage() {
+    const path = route();
+    return path[path.indexOf(stage) + 1];
+  }
+
+  function advance() {
+    if (busy || !active) return;
+    const next = nextStage();
+    if (next !== undefined && canVisit(next, completion())) showStage(next);
+  }
+
+  function restartInstallation() {
     if (stage === deploymentIndex && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length) {
-      notice = 'Return the room to Split and verify the state before leaving this test.';
+      notice = 'Return the room to Split and verify the state before restarting.';
       failed = true;
       render();
       return;
     }
-    notice = '';
-    failed = false;
-    if (index === homeStage) {
-      end();
-      onExit();
-      return;
-    }
-    stage = index;
-    window.scrollTo(0, 0);
-    render(true);
+    confirmAction('Restart this installation?', [
+      'Your Room Architecture, Workflow, Device Scope, and verification progress will be cleared.',
+      'The installer will close any Codec connections and clear sign-in information from this session.',
+      'Changes already applied to Codecs or the Catalyst switch will stay in place.',
+    ], () => {
+      resetRoute();
+      room = defaultRoom();
+      release = undefined;
+      releaseTag = catalog?.releases[0]?.tag ?? '';
+      showStage(architectureStage);
+      if (!catalog) loadCatalog();
+      else if (releaseTag) verifyArchitectureRelease();
+    }, { cancelLabel: 'Keep going', confirmLabel: 'Restart installation' });
   }
 
   function completion() {
@@ -308,7 +329,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       mode = picked;
       room.registration = mode === 'cloud' ? 'cloud' : 'premise';
     }
-    go(mode === 'cloud' ? webexSignInStage : localSignInStage);
+    advance();
   }
 
   function workflowChoice() {
@@ -324,23 +345,28 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       card.lastChild.setAttribute('aria-hidden', 'true');
       cards.append(card);
     }
-    root.append(cards);
+    const actions = el('div', '', 'page-actions');
+    actions.append(button('Restart installation', restartInstallation));
+    root.append(cards, actions);
   }
 
-  function confirmAction(title, lines, action) {
-    const dialog = el('dialog');
+  function confirmAction(title, lines, action, { cancelLabel = 'Cancel', confirmLabel = 'Confirm' } = {}) {
+    const dialog = el('dialog', '', 'workflow-dialog');
     const form = el('form');
     form.method = 'dialog';
     const heading = el('h2', title);
     const actions = el('div', '', 'page-actions');
-    for (const [value, text] of [['cancel', 'Go back'], ['confirm', 'Confirm']]) {
+    for (const [value, text] of [['cancel', cancelLabel], ['confirm', confirmLabel]]) {
       const control = el('button', text, value === 'confirm' ? 'primary' : '');
       control.value = value;
       control.autofocus = value === 'cancel';
       actions.append(control);
     }
-    form.append(heading, list(lines), actions);
+    const description = list(lines);
+    description.id = 'workflow-dialog-description';
+    form.append(heading, description, actions);
     dialog.setAttribute('aria-label', title);
+    dialog.setAttribute('aria-describedby', description.id);
     dialog.append(form);
     dialog.addEventListener('close', () => {
       dialog.remove();
@@ -421,7 +447,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     if (!webex.accessToken()) {
       panel.append(el('p', webex.configured
         ? 'Sign in to discover the Codecs in Collaboration Control Hub.'
-        : 'Webex Sign-In is unavailable for this installer address. Return to Choose workflow to use Local Workflow.'));
+        : 'Webex Sign-In is unavailable for this installer address. Restart the installation to choose Local Workflow.'));
       if (webex.configured) panel.append(button('Sign in to Webex', () => void run('Waiting for Webex Sign-In…', async () => {
         await webex.signIn();
         notice = '';
@@ -1063,17 +1089,30 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
 
   const renderStage = [architecture, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
 
-  function railStep(index, name, done, { onPath = true } = {}) {
+  function cloudIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns, 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('class', 'workflow-cloud-icon');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M6.5 18a4.5 4.5 0 0 1-.45-8.98 6 6 0 0 1 11.53-1.43A5.25 5.25 0 0 1 18.25 18z');
+    icon.append(path);
+    return icon;
+  }
+
+  function railStep(index, name, done, { cloud = false, onPath = true } = {}) {
     const item = el('li', '', 'workflow-rail-step');
     if (stage === index) item.setAttribute('aria-current', 'step');
     const completed = index === homeStage || (index === choiceStage && Boolean(mode)) || Boolean(done[index]);
     if (completed) item.classList.add('step-complete');
-    const step = button(name, () => go(index), { disabled: index === stage || !canVisit(index, done) });
-    const glyph = !onPath ? '–' : completed ? '✓' : (index < 0 ? '•' : String(index + 1));
-    const number = el('span', glyph, 'step-number');
-    number.setAttribute('aria-hidden', 'true');
-    step.prepend(number);
-    item.append(step);
+
+    const row = el('span', '', 'workflow-step-row');
+    const marker = el('span', cloud ? '' : (completed ? '✓' : '•'), 'workflow-step-marker');
+    marker.setAttribute('aria-hidden', 'true');
+    if (cloud) marker.append(cloudIcon());
+    row.append(marker, el('span', name));
+    if (completed || !onPath) row.append(el('span', completed ? ' Complete' : ' Not on this workflow', 'sr-only'));
+    item.append(row);
     return item;
   }
 
@@ -1088,7 +1127,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     if (localSelected) cloudLabel.append(el('span', ' Not selected', 'workflow-lane-note'));
     const cloudSteps = el('ol');
     cloudSteps.append(...[webexSignInStage, accountCheckStage].map((index) =>
-      railStep(index, stageNames[index], done, { onPath: !localSelected })));
+      railStep(index, stageNames[index], done, { cloud: true, onPath: !localSelected })));
     cloud.append(cloudLabel, cloudSteps);
     const localLabel = el('span', 'Local', 'workflow-lane-label');
     if (localSelected) {
@@ -1140,14 +1179,15 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     message.dataset.state = failed ? 'failed' : '';
     panel.append(message);
     const actions = el('div', '', 'page-actions');
-    const path = route();
-    const position = path.indexOf(stage);
-    const next = path[position + 1];
-    actions.append(button('Back', () => go(path[position - 1])));
+    const next = nextStage();
+    actions.append(button('Restart installation', restartInstallation));
     if (next !== undefined) {
-      actions.append(button('Continue', () => go(next), { primary: true, disabled: !canVisit(next, done) }));
+      actions.append(button('Continue', advance, { primary: true, disabled: !canVisit(next, done) }));
     } else if (done[stage]) {
-      actions.append(button('Finish and return Home', () => go(homeStage), { primary: true }));
+      actions.append(button('Finish and return Home', () => {
+        end();
+        onExit();
+      }, { primary: true }));
     }
     panel.append(actions);
     if (busy) for (const element of panel.querySelectorAll('input, select, button')) element.disabled = true;

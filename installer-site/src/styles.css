@@ -114,7 +114,7 @@ h1 {
   list-style: none;
 }
 
-.installation-steps button {
+.installation-steps button, .workflow-step-row {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
@@ -151,7 +151,7 @@ h1 {
   background: #ffffff15;
 }
 
-.step-number {
+:is(.step-number, .workflow-step-marker) {
   display: grid;
   width: 28px;
   height: 28px;
@@ -162,13 +162,13 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
-.installation-steps [aria-current="step"] .step-number {
+.installation-steps [aria-current="step"] :is(.step-number, .workflow-step-marker) {
   border-color: var(--control-border-medium-hover);
   background: var(--accent-active);
   color: var(--base-text-in-default);
 }
 
-.installation-steps .step-complete .step-number {
+.installation-steps .step-complete :is(.step-number, .workflow-step-marker) {
   border-color: #87b9a4;
   background: #224b3f;
   color: var(--rail-complete-text);
@@ -243,7 +243,7 @@ h1 {
 #warning-progress { margin-top: 8px; font-weight: 650; }
 .checklist-heading { margin-top: 8px; }
 
-#certification-dialog, #deploy-confirmation {
+#certification-dialog, #deploy-confirmation, .workflow-dialog {
   width: min(450px, calc(100% - 32px));
   padding: 24px;
   border: 1px solid var(--border);
@@ -253,9 +253,10 @@ h1 {
   box-shadow: 0 14px 44px #23282e40;
 }
 
-#certification-dialog::backdrop, #deploy-confirmation::backdrop { background: #23282e85; }
+#certification-dialog::backdrop, #deploy-confirmation::backdrop, .workflow-dialog::backdrop { background: #23282e85; }
 #certification-dialog p, #deploy-confirmation p { margin-top: 10px; color: var(--muted); line-height: 1.55; }
-#certification-dialog .page-actions { justify-content: flex-end; }
+#certification-dialog .page-actions, .workflow-dialog .page-actions { justify-content: flex-end; }
+.workflow-dialog ul { margin-top: 12px; }
 #deploy-confirmation .actions { justify-content: flex-end; margin-top: 16px; }
 
 .page-actions {
@@ -587,7 +588,7 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
   content: "";
 }
 
-.workflow-rail .step-number { position: relative; background: var(--base-bg-strong-active); }
+.workflow-rail .workflow-step-marker { position: relative; background: var(--base-bg-strong-active); }
 
 .workflow-rail .workflow-fork {
   --left-lane: 10px;
@@ -696,7 +697,7 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
 .workflow-rail .workflow-lane li { color: inherit; }
 .workflow-rail .workflow-lane [aria-current="step"] { color: var(--base-text-in-default); }
 .workflow-rail .workflow-lane ol { gap: 1px; }
-.workflow-rail .workflow-lane button {
+.workflow-rail .workflow-lane .workflow-step-row {
   grid-template-columns: 21px minmax(0, 1fr);
   min-height: 34px;
   padding: 5px 3px 5px 0;
@@ -705,7 +706,17 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
   line-height: 1.25;
 }
 
-.workflow-rail .workflow-lane .step-number { width: 21px; height: 21px; font-size: 11px; }
+.workflow-rail .workflow-lane .workflow-step-marker { width: 21px; height: 21px; }
+
+.workflow-cloud-icon {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 @media (max-width: 760px) {
   .workflow-rail .workflow-track { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
