@@ -29,7 +29,10 @@ function deviceRecord(record) {
 
 function nextPage(link, current) {
   const next = link?.match(/<([^>]+)>\s*;\s*rel="?next"?/i)?.[1];
-  return next ? new URL(next, current) : null;
+  if (!next) return null;
+  const url = new URL(next, current);
+  if (url.pathname === '/v1/devices/') url.pathname = '/v1/devices';
+  return url;
 }
 
 export function createWebexApi(session, { local = false } = {}) {
