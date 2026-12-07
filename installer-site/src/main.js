@@ -963,7 +963,10 @@ byId('start-installation').addEventListener('click', () => {
 });
 
 window.addEventListener('pagehide', () => {
-  if (workflow.active()) showPage('home');
+  if (workflow.active()) {
+    workflow.end({ keepWebex: true });
+    showPage('home');
+  }
   deploymentAttempt?.abort();
   clearConnection('', '');
   releaseCheck?.abort();

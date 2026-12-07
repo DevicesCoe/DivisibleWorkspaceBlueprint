@@ -1,55 +1,96 @@
 const scopes = ['spark-admin:devices_read', 'spark-admin:devices_write', 'spark:xapi_commands'];
+const redirects = ['http://localhost:5180/', 'https://bomcgoni.github.io/DivisibleWorkspaceBlueprint/'];
 const maxLifetime = 3 * 60 * 60 * 1000;
-const channel = 'blueprint-webex-pkce';
+const storageKey = 'divisible-workspace-blueprint-webex-session';
+const callbackType = 'blueprint-webex-callback';
+const tokenPattern = /^[\w~+/.=-]{1,8192}$/;
+const statePattern = /^[A-Za-z0-9_-]{43}$/;
 
-function base64url(bytes) {
-  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function openCallbackChannel(state) {
+  if (typeof BroadcastChannel === 'function') return new BroadcastChannel(callbackType + ':' + state);
 }
 
 export function receiveWebexCallback() {
-  if (!window.opener) return false;
   const url = new URL(location.href);
-  const hash = new URLSearchParams(url.hash.slice(1));
-  const values = hash.has('state') ? hash : url.searchParams;
-  if (!values.has('state') || (!values.has('code') && !values.has('error'))) return false;
-  history.replaceState(null, '', url.pathname);
-  window.opener.postMessage({
-    channel, state: values.get('state'), code: values.get('code'), denied: values.has('error'),
-  }, url.origin);
+  if (!redirects.includes(url.origin + url.pathname)) return false;
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const values = fragment.has('access_token') || fragment.has('error') ? fragment : url.searchParams;
+  if (values !== fragment && (!values.has('state') || !values.has('error'))) return false;
+
+  const state = values.get('state');
+  const response = {
+    type: callbackType,
+    state,
+    denied: values.has('error'),
+    token: fragment.get('access_token'),
+    tokenType: fragment.get('token_type'),
+    expiresIn: Number(fragment.get('expires_in')),
+  };
+  history.replaceState(history.state, '', url.pathname);
+  if (!statePattern.test(state ?? '')) return false;
+
+  // Account federation can sever the popup's opener. Use a channel unique to this sign-in as well.
+  const channel = openCallbackChannel(state);
+  window.opener?.postMessage(response, url.origin);
+  channel?.postMessage(response);
+  channel?.close();
   window.close();
   return true;
 }
 
-export function createWebexSession({ clientId, brokerUrl, redirects, local = false }, onEnd) {
-  const redirect = new URL(location.pathname, location.origin);
-  let broker;
+function savedSession(clientId) {
   try {
-    const url = new URL(brokerUrl);
-    const loopbackBroker = local && redirect.origin === 'http://localhost:5180' &&
-      url.href === 'http://localhost:5180/webex/token';
-    if ((url.protocol === 'https:' || loopbackBroker) &&
-        !url.username && !url.password && !url.search && !url.hash) broker = url;
+    const saved = JSON.parse(sessionStorage.getItem(storageKey));
+    if (saved?.clientId === clientId && typeof saved.token === 'string' &&
+        tokenPattern.test(saved.token) && Number.isFinite(saved.expiresAt) && saved.expiresAt > Date.now()) {
+      return saved;
+    }
   } catch {
-    // A build without a configured exchange service can still use Local Workflow.
+    // Browser settings can restrict session storage.
   }
-  const configured = Boolean(clientId && broker && redirects.includes(redirect.href));
-  let token;
-  let expiresAt = 0;
+}
+
+function saveSession(session) {
+  try {
+    if (session) sessionStorage.setItem(storageKey, JSON.stringify(session));
+    else sessionStorage.removeItem(storageKey);
+  } catch {
+    // Keep the current page usable if storage is unavailable.
+  }
+}
+
+export function createWebexSession(clientId, onEnd) {
+  clientId = clientId?.trim();
+  const redirect = new URL(location.pathname, location.origin);
+  const configured = Boolean(clientId && redirects.includes(redirect.href));
+  const expiryMessage = 'Webex Sign-In expired. Sign in again.';
+  let session = configured ? savedSession(clientId) : undefined;
   let expiryTimer;
   let attempt;
 
-  function clear(reason) {
+  function cancelSignIn() {
     attempt?.abort();
-    attempt = undefined;
+  }
+
+  function clear(reason) {
+    cancelSignIn();
     clearTimeout(expiryTimer);
-    token = undefined;
-    expiresAt = 0;
+    session = undefined;
+    saveSession();
     if (reason) onEnd(reason);
   }
 
+  function scheduleExpiry() {
+    clearTimeout(expiryTimer);
+    expiryTimer = setTimeout(() => clear(expiryMessage), session.expiresAt - Date.now());
+  }
+
+  if (session) scheduleExpiry();
+  else if (configured) saveSession();
+
   function accessToken() {
-    if (token && Date.now() >= expiresAt) clear('Webex Sign-In expired. Sign in again.');
-    return token;
+    if (session && Date.now() >= session.expiresAt) clear(expiryMessage);
+    return session?.token;
   }
 
   async function signIn() {
@@ -58,58 +99,58 @@ export function createWebexSession({ clientId, brokerUrl, redirects, local = fal
     if (!popup) throw new Error('Allow the Webex sign-in popup and try again.');
     const controller = new AbortController();
     attempt = controller;
-    const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
-    const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const state = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const channel = openCallbackChannel(state);
+
     try {
-      const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-      controller.signal.throwIfAborted();
       const authorization = new URL('https://webexapis.com/v1/authorize');
       authorization.search = new URLSearchParams({
         client_id: clientId, redirect_uri: redirect.href, scope: scopes.join(' '),
-        response_type: 'code', state, code_challenge_method: 'S256', code_challenge: challenge,
+        response_type: 'token', state, prompt: 'select_account',
       });
-      const code = await new Promise((resolve, reject) => {
-        function finish(error, code) {
+      const result = await new Promise((resolve, reject) => {
+        function finish(error, response) {
           window.removeEventListener('message', receive);
+          channel?.removeEventListener('message', receiveBroadcast);
           controller.signal.removeEventListener('abort', cancel);
           clearInterval(checkClosed);
           clearTimeout(timeout);
           if (error) reject(error);
-          else resolve(code);
+          else resolve(response);
         }
-        function cancel() { finish(new Error('Webex Sign-In was interrupted.')); }
+        function cancel() { finish(new Error('Webex Sign-In was canceled. Try again to sign in.')); }
+        function accept(response) {
+          if (response?.type === callbackType && response.state === state) finish(null, response);
+        }
         function receive(event) {
-          if (event.source !== popup || event.origin !== redirect.origin || event.data?.channel !== channel) return;
-          if (event.data.state !== state) return finish(new Error('The Webex response did not match this sign-in. Try again.'));
-          if (event.data.denied || typeof event.data.code !== 'string') return finish(new Error('Webex access was not granted.'));
-          finish(null, event.data.code);
+          if (event.source === popup && event.origin === redirect.origin) accept(event.data);
         }
-        const timeout = setTimeout(cancel, 5 * 60_000);
-        const checkClosed = setInterval(() => { if (popup.closed) cancel(); }, 1000);
+        function receiveBroadcast(event) {
+          if (event.origin === redirect.origin) accept(event.data);
+        }
+        const timeout = setTimeout(() => finish(new Error('Webex Sign-In timed out. Try again.')), 5 * 60_000);
+        const checkClosed = channel ? undefined : setInterval(() => { if (popup.closed) cancel(); }, 1000);
         window.addEventListener('message', receive);
+        channel?.addEventListener('message', receiveBroadcast);
         controller.signal.addEventListener('abort', cancel, { once: true });
         popup.location.replace(authorization.href);
       });
-      const response = await fetch(broker, {
-        method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, verifier, redirectUri: redirect.href }),
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
-      });
-      if (!response.ok) throw new Error('The Webex code exchange failed. Check the integration setup and retry.');
-      const result = await response.json();
-      if (typeof result.access_token !== 'string' || !result.access_token || !Number.isFinite(result.expires_in) || result.expires_in <= 0) {
+      controller.signal.throwIfAborted();
+      if (result.denied) throw new Error('Webex access was not granted.');
+      if (typeof result.token !== 'string' || !tokenPattern.test(result.token) ||
+          (result.tokenType != null && !/^bearer$/i.test(result.tokenType)) ||
+          !Number.isFinite(result.expiresIn) || result.expiresIn <= 0) {
         throw new Error('Webex did not return an active session.');
       }
-      controller.signal.throwIfAborted();
-      const lifetime = Math.min(maxLifetime, result.expires_in * 1000);
-      token = result.access_token;
-      expiresAt = Date.now() + lifetime;
-      expiryTimer = setTimeout(() => clear('Webex Sign-In expired. Sign in again.'), lifetime);
+      session = { clientId, token: result.token, expiresAt: Date.now() + Math.min(maxLifetime, result.expiresIn * 1000) };
+      saveSession(session);
+      scheduleExpiry();
     } finally {
+      channel?.close();
       if (!popup.closed) popup.close();
-      if (attempt === controller) attempt = undefined;
+      attempt = undefined;
     }
   }
-  return { configured, accessToken, signIn, clear };
+  return { configured, accessToken, signIn, cancelSignIn, clear };
 }

@@ -29,15 +29,17 @@ The progress rail shows your current step. Use **Continue** to advance. To chang
 
 ## Configure Webex Sign-In
 
-Register a Webex integration with `spark-admin:devices_read`, `spark-admin:devices_write` and `spark:xapi_commands`. Register each exact installer URL, including the trailing slash when present. Webex requires the integration secret during the Authorization Code with PKCE exchange. For localhost, register `http://localhost:5180/` exactly, including its trailing slash. Copy `.env.local.example` to the Git ignored `.env.local` and set `WEBEX_CLIENT_ID` and `WEBEX_CLIENT_SECRET` there. Use owner-only file permissions and restart `npm run dev` or `npm run dev:releases` after updating the values. Open the installer at that address and choose Cloud Workflow. The dev server handles the code exchange and forwards only the Webex device operations used by the installer because Webex blocks direct browser API calls from localhost. Only the client ID goes to the browser.
+Register a Webex integration named **Divisible Workspace Blueprint Installer** with these scopes.
 
-For a hosted build, set these public build values:
+- `spark-admin:devices_read` for device inventory and details.
+- `spark-admin:devices_write` for applying the `dws` tag when requested.
+- `spark:xapi_commands` for checking local administrator accounts and creating them when requested.
 
-- `VITE_WEBEX_CLIENT_ID`, the integration's public client ID.
-- `VITE_WEBEX_REDIRECT_URIS`, a comma separated list of exact installer redirect URLs.
-- `VITE_WEBEX_TOKEN_BROKER`, the HTTPS endpoint of the code exchange service.
+Register the exact redirect URIs `http://localhost:5180/` and `https://bomcgoni.github.io/DivisibleWorkspaceBlueprint/`, including both trailing slashes. The installer uses the Client ID for the Webex implicit flow. The token persists across reloads of the installer tab in `sessionStorage`. It expires after up to three hours or when Webex expires it, whichever is sooner. Signing out, starting over, finishing, or choosing Local Workflow clears the Cloud Workflow session.
 
-The reference exchange service is `server/webex-token.mjs`. Set `WEBEX_CLIENT_ID`, `WEBEX_CLIENT_SECRET` and `WEBEX_REDIRECT_URIS` in the service's private environment and run it behind an HTTPS reverse proxy at `/webex/token`. It binds to loopback and accepts only the configured installer origins and redirect URLs. Configure the proxy's request limits and keep authorization codes, verifiers and token responses out of request logging. The service returns only the access token and capped lifetime. Use Local Workflow to sign in to the Codecs directly when Webex Sign-In is unavailable.
+For GitHub Actions, set the integration's Client ID as the repository Actions secret `WEBEX_CLIENT_ID`. The **Build installer preview** workflow passes it to Vite as `VITE_WEBEX_CLIENT_ID` and uploads the build as the `installer-preview` artifact. Vite includes the public Client ID in the browser bundle. Store the value in GitHub settings and keep it out of committed source.
+
+For localhost, copy `.env.local.example` to the Git-ignored `.env.local` and set `VITE_WEBEX_CLIENT_ID` there. Restart `npm run dev` or `npm run dev:releases`, open `http://localhost:5180/`, and choose Cloud Workflow. Webex blocks direct browser API calls from localhost, so the dev server forwards the installer's supported device API requests.
 
 ## Build from published releases
 

@@ -203,18 +203,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let testStep = -1;
   let results = [];
 
-  const localWebexClient = import.meta.env.BLUEPRINT_LOCAL_WEBEX_CLIENT_ID;
-  const useLocalWebex = Boolean(localWebexClient && location.origin === 'http://localhost:5180');
-  const webex = createWebexSession(useLocalWebex ? {
-    clientId: localWebexClient,
-    brokerUrl: 'http://localhost:5180/webex/token',
-    redirects: ['http://localhost:5180/'],
-    local: true,
-  } : {
-    clientId: import.meta.env.VITE_WEBEX_CLIENT_ID,
-    brokerUrl: import.meta.env.VITE_WEBEX_TOKEN_BROKER,
-    redirects: (import.meta.env.VITE_WEBEX_REDIRECT_URIS ?? '').split(',').map((uri) => uri.trim()),
-  }, (reason) => {
+  const useLocalWebex = import.meta.env.BLUEPRINT_LOCAL_WEBEX && location.origin === 'http://localhost:5180';
+  const webex = createWebexSession(import.meta.env.VITE_WEBEX_CLIENT_ID, (reason) => {
     if (!active || mode !== 'cloud') return;
     const testWasRunning = stage === deploymentIndex && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length;
     busy?.abort();
@@ -289,8 +279,9 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     resetEvidence();
   }
 
-  function resetRoute() {
-    webex.clear();
+  function resetRoute({ keepWebex = false } = {}) {
+    if (keepWebex) webex.cancelSignIn();
+    else webex.clear();
     clearScope();
     inventory = undefined;
     query = '';
@@ -299,11 +290,11 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     failed = false;
   }
 
-  function end() {
+  function end({ keepWebex = false } = {}) {
     active = false;
     busy?.abort();
     busy = undefined;
-    resetRoute();
+    resetRoute({ keepWebex });
     stage = architectureStage;
     root.hidden = true;
     rail.hidden = true;
@@ -405,7 +396,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   function chooseWorkflow(picked) {
     if (!canVisit(choiceStage, completion())) return;
     if (mode !== picked) {
-      resetRoute();
+      resetRoute({ keepWebex: picked === 'cloud' && mode === undefined });
       mode = picked;
       room.registration = mode === 'cloud' ? 'cloud' : 'premise';
     }
@@ -616,7 +607,15 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       inventory = next;
       if (changed) clearScope();
       notice = inventory.partial || (inventory.devices.length ? '' : 'No devices are available to this Webex account.');
-    })));
+    })), button('Sign out of Collaboration Control Hub', () => {
+      webex.clear();
+      clearScope();
+      inventory = undefined;
+      query = '';
+      notice = 'Signed out of Collaboration Control Hub.';
+      failed = false;
+      render();
+    }));
     if (!inventory) return;
     const search = input('search', query);
     panel.append(label('Search devices', search));
@@ -1315,6 +1314,12 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const restart = button('Start over', restartInstallation, { danger: true });
     actions.replaceChildren(restart);
     if (stage === choiceStage) return;
+    if (stage === webexSignInStage && busy && !webex.accessToken()) {
+      const cancel = button('Cancel Webex Sign-In', webex.cancelSignIn);
+      cancel.disabled = false;
+      actions.append(cancel);
+      return;
+    }
     const next = nextStage();
     if (next !== undefined) {
       actions.append(button('Continue', advance, { primary: true, disabled: !canVisit(next, done) }));

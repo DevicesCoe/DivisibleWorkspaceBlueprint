@@ -1,10 +1,19 @@
-import { readWebexBody, webexTokenHandler } from './webex-exchange.mjs';
-
 const installer = new URL('http://localhost:5180/');
 const webex = new URL('https://webexapis.com');
 const apiPrefix = '/webex/api';
 const devicePath = /^\/v1\/devices\/[a-z0-9_-]+(?:%3d|=){0,2}$/i;
 const accountCommand = /^\/v1\/xapi\/command\/UserManagement\.User\.(List|Add)$/;
+
+async function readWebexBody(request) {
+  let length = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    length += chunk.length;
+    if (length > 8192) throw new Error('Body too large.');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
 
 function mediaTypeFor(method, path, search) {
   if (method === 'GET' && (path === '/v1/devices' || (!search && devicePath.test(path)))) return '';
@@ -62,21 +71,18 @@ async function relay(request, response, resource) {
   }
 }
 
-export function localWebex(clientId, clientSecret) {
-  const exchange = webexTokenHandler({ clientId, clientSecret, redirectUris: [installer.href] });
+export function localWebex() {
   return {
     name: 'blueprint-local-webex',
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         let url;
         try { url = new URL(request.url, installer); } catch { return next(); }
-        const token = url.pathname === '/webex/token';
-        if (!token && !url.pathname.startsWith(apiPrefix + '/')) return next();
+        if (!url.pathname.startsWith(apiPrefix + '/')) return next();
         if (url.origin !== installer.origin || request.headers.host !== installer.host ||
             request.headers['sec-fetch-site'] !== 'same-origin' ||
             (request.headers.origin && request.headers.origin !== installer.origin)) return reply(response, 403);
-        if (token) void exchange(request, response);
-        else void relay(request, response, url);
+        void relay(request, response, url);
       });
     },
   };
