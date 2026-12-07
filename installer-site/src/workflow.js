@@ -105,7 +105,7 @@ function platformLogo(source) {
   return image;
 }
 
-function architectureGroup(title, name, options, selected, { cards = false, onChange } = {}) {
+function optionGroup(title, name, options, selected, { cards = false, onChange } = {}) {
   const group = el('fieldset', '', 'architecture-group');
   const choices = el('div', '', cards ? 'architecture-cards' : 'architecture-segments');
   group.append(el('legend', title), choices);
@@ -203,7 +203,14 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let testStep = -1;
   let results = [];
 
-  const webex = createWebexSession({
+  const localWebexClient = import.meta.env.BLUEPRINT_LOCAL_WEBEX_CLIENT_ID;
+  const useLocalWebex = Boolean(localWebexClient && location.origin === 'http://localhost:5180');
+  const webex = createWebexSession(useLocalWebex ? {
+    clientId: localWebexClient,
+    brokerUrl: 'http://localhost:5180/webex/token',
+    redirects: ['http://localhost:5180/'],
+    local: true,
+  } : {
     clientId: import.meta.env.VITE_WEBEX_CLIENT_ID,
     brokerUrl: import.meta.env.VITE_WEBEX_TOKEN_BROKER,
     redirects: (import.meta.env.VITE_WEBEX_REDIRECT_URIS ?? '').split(',').map((uri) => uri.trim()),
@@ -219,7 +226,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     failed = true;
     render();
   });
-  const api = createWebexApi(webex);
+  const api = createWebexApi(webex, { local: useLocalWebex });
   const count = () => room.topology === 'three-way' ? 3 : 2;
   const cloudScope = () => assignments.map((id) => inventory?.devices.find((device) => device.id === id));
   const scope = () => mode === 'cloud' ? cloudScope() : localScope;
@@ -470,7 +477,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const releases = (catalog?.releases ?? []).map(({ tag }, index) => ({
       value: tag, name: tag, badge: index === 0 ? 'Latest' : '',
     }));
-    const releaseGroup = architectureGroup('Blueprint version', 'blueprint-version', releases, releaseTag, {
+    const releaseGroup = optionGroup('Blueprint version', 'blueprint-version', releases, releaseTag, {
       onChange: async (tag) => {
         clearScope();
         releaseTag = tag;
@@ -492,7 +499,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     else if (releaseTag && !release && !busy) releaseActions.append(button('Retry release verification', verifyArchitectureRelease));
     panel.append(releaseActions);
 
-    panel.append(architectureGroup('Number of rooms', 'room-count', [
+    panel.append(optionGroup('Number of rooms', 'room-count', [
       { value: 'two-way', name: 'Two rooms', visual: roomDiagram(2) },
       { value: 'three-way', name: 'Three rooms', visual: roomDiagram(3) },
     ], room.topology, {
@@ -507,7 +514,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }));
     panel.append(el('p', 'Device Scope: one Primary Codec and ' + (count() === 3 ? 'two Node Codecs.' : 'one Node Codec.'), 'architecture-scope'));
 
-    panel.append(architectureGroup('Software Experience', 'software-experience', [
+    panel.append(optionGroup('Software Experience', 'software-experience', [
       {
         value: 'cisco', name: 'Cisco Rooms', visual: platformLogo(ciscoLogo),
         description: 'Cisco’s native meeting and room controls on RoomOS.',
@@ -548,7 +555,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       const ports = Number(model.match(/-(\d+)P$/)[1]);
       return { value: model, name: model, description: ports + ' ports', visual: switchDiagram(ports) };
     });
-    const switchGroup = architectureGroup('Catalyst switch', 'catalyst-switch', switchOptions, room.switchModel, {
+    const switchGroup = optionGroup('Catalyst switch', 'catalyst-switch', switchOptions, room.switchModel, {
       cards: true,
       onChange: (model) => {
         room.switchModel = model;
@@ -585,13 +592,16 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
   function webexStage(panel) {
     if (!webex.accessToken()) {
-      panel.append(el('p', webex.configured
-        ? 'Sign in to discover the Codecs in Collaboration Control Hub.'
-        : 'Webex Sign-In is unavailable for this installer address. Restart the installation to choose Local Workflow.'));
-      if (webex.configured) panel.append(button('Sign in to Webex', () => void run('Waiting for Webex Sign-In…', async () => {
+      panel.append(el('p', 'Sign in to discover the Codecs in Collaboration Control Hub.'));
+      panel.append(button('Sign in to Collaboration Control Hub', () => void run('Waiting for Webex Sign-In…', async () => {
         await webex.signIn();
         notice = '';
-      }), { primary: true }));
+      }), { primary: true, disabled: !webex.configured }));
+      if (!webex.configured) {
+        panel.append(el('p', 'This installer address has no Webex integration configured. ' +
+          'You can still open Collaboration Control Hub in a separate tab, or restart and choose Local Workflow.'));
+        panel.append(link('Open Collaboration Control Hub', 'https://admin.webex.com/'));
+      }
       return;
     }
     const note = el('p', 'Make sure your device is registered and online before proceeding. ');
@@ -680,16 +690,19 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }
   }
 
-  function credentialMode(panel, { disabled = false } = {}) {
-    const modeField = select([['common', 'Common account'], ['distinct', 'Distinct accounts']], accountMode);
-    modeField.disabled = disabled;
-    modeField.addEventListener('change', () => {
-      accountMode = modeField.value;
-      usernames = [];
-      disconnect();
-      render();
-    });
-    panel.append(label('Credentials to use for Local Sign-In', modeField));
+  function credentialMode(panel) {
+    panel.append(optionGroup('Credentials to use for Local Sign-In', 'credential-mode', [
+      { value: 'common', name: 'Common account' },
+      { value: 'distinct', name: 'Distinct accounts' },
+    ], accountMode, {
+      onChange: (value) => {
+        accountMode = value;
+        usernames = [];
+        disconnect();
+        render();
+        document.getElementById('credential-mode-' + value)?.focus({ preventScroll: true });
+      },
+    }));
   }
 
   function accountStage(panel) {

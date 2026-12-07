@@ -32,7 +32,7 @@ function nextPage(link, current) {
   return next ? new URL(next, current) : null;
 }
 
-export function createWebexApi(session) {
+export function createWebexApi(session, { local = false } = {}) {
   async function request(path, { body, method = 'GET', signal } = {}) {
     const url = new URL(path, base);
     if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || url.username || url.password) {
@@ -40,7 +40,8 @@ export function createWebexApi(session) {
     }
     const token = session.accessToken();
     if (!token) throw new Error('Sign in to Webex again.');
-    const response = await fetch(url, {
+    const destination = local ? '/webex/api' + url.pathname + url.search : url;
+    const response = await fetch(destination, {
       method, redirect: 'error', cache: 'no-store', credentials: 'omit',
       headers: { Authorization: 'Bearer ' + token, ...(body && {
         'Content-Type': method === 'PATCH' ? 'application/json-patch+json' : 'application/json',

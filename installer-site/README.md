@@ -29,7 +29,9 @@ The progress rail shows your current step. Use **Continue** to advance. To chang
 
 ## Configure Webex Sign-In
 
-Register a Webex integration with `spark-admin:devices_read`, `spark-admin:devices_write` and `spark:xapi_commands`. Register each exact installer URL, including the trailing slash when present. Webex requires the integration secret during the Authorization Code with PKCE exchange. The static site only needs these public build values:
+Register a Webex integration with `spark-admin:devices_read`, `spark-admin:devices_write` and `spark:xapi_commands`. Register each exact installer URL, including the trailing slash when present. Webex requires the integration secret during the Authorization Code with PKCE exchange. For localhost, register `http://localhost:5180/` exactly, including its trailing slash. Set `WEBEX_CLIENT_ID` and `WEBEX_CLIENT_SECRET` in the private environment of the terminal that runs `npm run dev` or `npm run dev:releases`. Open the installer at that address and choose Cloud Workflow. The dev server handles the code exchange and forwards only the Webex device operations used by the installer because Webex blocks direct browser API calls from localhost. Only the client ID goes to the browser.
+
+For a hosted build, set these public build values:
 
 - `VITE_WEBEX_CLIENT_ID`, the integration's public client ID.
 - `VITE_WEBEX_REDIRECT_URIS`, a comma separated list of exact installer redirect URLs.

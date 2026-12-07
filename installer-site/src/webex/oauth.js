@@ -20,14 +20,17 @@ export function receiveWebexCallback() {
   return true;
 }
 
-export function createWebexSession({ clientId, brokerUrl, redirects }, onEnd) {
+export function createWebexSession({ clientId, brokerUrl, redirects, local = false }, onEnd) {
   const redirect = new URL(location.pathname, location.origin);
   let broker;
   try {
     const url = new URL(brokerUrl);
-    if (url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash) broker = url;
+    const loopbackBroker = local && redirect.origin === 'http://localhost:5180' &&
+      url.href === 'http://localhost:5180/webex/token';
+    if ((url.protocol === 'https:' || loopbackBroker) &&
+        !url.username && !url.password && !url.search && !url.hash) broker = url;
   } catch {
-    // A build without a configured exchange service can still open the equipment preview.
+    // A build without a configured exchange service can still use Local Workflow.
   }
   const configured = Boolean(clientId && broker && redirects.includes(redirect.href));
   let token;
