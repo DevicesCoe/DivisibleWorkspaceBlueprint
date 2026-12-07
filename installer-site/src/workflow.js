@@ -601,12 +601,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       const next = await api.inventory(signal);
       signal.throwIfAborted();
       const changed = scope().some((old, i) => {
+        if (!old) return false;
         const nextDevice = next.devices.find(({ id }) => id === assignments[i]);
-        return !nextDevice?.selectable || old?.serial !== nextDevice.serial || old?.host !== nextDevice.host;
+        return !nextDevice?.selectable || old.serial !== nextDevice.serial || old.host !== nextDevice.host;
       });
       inventory = next;
       if (changed) clearScope();
-      notice = inventory.partial || (inventory.devices.length ? '' : 'No devices are available to this Webex account.');
+      notice = inventory.partial;
     })), button('Sign out of Collaboration Control Hub', () => {
       webex.clear();
       clearScope();
@@ -616,55 +617,109 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       failed = false;
       render();
     }));
-    if (!inventory) return;
-    const search = input('search', query);
-    panel.append(label('Search devices', search));
-    const results = el('div', '', 'configuration-fields');
-    const rows = el('div');
-    panel.append(results, rows);
+    if (inventory) devicePicker(panel);
+  }
 
-    function showDevices() {
-      const matching = inventory.devices.filter((device) =>
-        [device.name, device.product, device.serial, device.ip, ...device.tags].join(' ').toLowerCase().includes(query.toLowerCase()));
-      results.replaceChildren();
-      for (let i = 0; i < count(); i += 1) {
-        const choices = new Map(matching.map((device) => [device.id, device]));
-        const selected = scope()[i];
-        if (selected) choices.set(selected.id, selected);
-        const field = select([['', 'Select a Codec'], ...[...choices.values()].map((device) => [
-          device.id, device.name + ' · ' + (device.serial || 'no serial'),
-          !device.selectable || scope().some((other, index) => index !== i && other &&
-            (other.id === device.id || other.serial === device.serial || other.host === device.host)),
-        ])], assignments[i] ?? '');
-        field.disabled = Boolean(busy);
-        field.addEventListener('change', () => {
-          assignments[i] = field.value;
-          resetEvidence();
-          render();
-        });
-        results.append(label(role(i), field));
-      }
-      rows.replaceChildren(list(matching.slice(0, 100).map(({ name, product, ip, serial, xapi, status, tags }) =>
-        [name, status, product || 'No product', ip || 'No IP', serial || 'No serial', xapi ? 'xAPI access' : 'xAPI access unavailable',
-          tags.join(', ')].filter(Boolean).join(' · '))));
-      if (matching.length > 100) rows.append(el('p', matching.length + ' devices match. Refine the search to see more.'));
-      if (!matching.length) rows.append(el('p', 'No matching devices.'));
+  function devicePicker(panel) {
+    const available = inventory.devices.filter(({ selectable }) => selectable);
+    if (!available.length) {
+      panel.append(el('p', 'No online devices have xAPI access, a management address, and a serial number.'));
+      return;
     }
+
+    const search = input('search', query);
+    const requiredNodes = count() - 1;
+    const picker = el('div', '', 'device-inventory');
+    const columns = el('div', '', 'device-inventory-columns');
+    const primaryCount = el('span');
+    const nodeCount = el('span');
+    columns.setAttribute('aria-live', 'polite');
+    columns.append(el('span', 'Device'), primaryCount, nodeCount);
+    const rows = el('ul', '', 'device-inventory-rows');
+    rows.setAttribute('aria-label', 'Available devices');
+    const empty = el('p', 'No matching devices.', 'device-inventory-meta');
+    const tagActions = el('div', '', 'device-tag-actions');
+    picker.append(label('Search devices', search), columns, rows, empty, tagActions);
+    panel.append(picker);
+
+    function showDevices(focusId, focusRole) {
+      const [primary, ...nodes] = assignments;
+      const selected = cloudScope();
+      const term = query.trim().toLowerCase();
+      const roles = [
+        { name: 'Primary', asPrimary: true, full: Boolean(primary) },
+        { name: 'Node', asPrimary: false, full: nodes.length >= requiredNodes },
+      ];
+      const cards = [];
+      let nextFocus;
+      for (const device of available) {
+        const slot = assignments.indexOf(device.id);
+        const searchText = [device.name, device.product, device.serial, device.ip, ...device.tags].join(' ').toLowerCase();
+        if (slot === -1 && !searchText.includes(term)) continue;
+
+        const row = el('li', '', 'device-inventory-row');
+        const details = el('div', '', 'device-inventory-details');
+        const title = el('div', '', 'device-inventory-title');
+        const hasIssues = device.status.toLowerCase().includes('issues');
+        const status = el('span', hasIssues ? 'Online with issues' : 'Online', 'device-inventory-status');
+        status.dataset.issues = String(hasIssues);
+        title.append(el('strong', device.name), status);
+        details.append(title, el('p', [device.product, device.serial, device.ip].filter(Boolean).join(' · '), 'device-inventory-meta'));
+        if (device.tags.length) details.append(el('p', device.tags.join(' · '), 'device-inventory-meta'));
+        row.append(details);
+
+        const duplicate = selected.some((other) => other && (other.serial === device.serial || other.host === device.host));
+        for (const { name, asPrimary, full } of roles) {
+          const pressed = asPrimary ? slot === 0 : slot > 0;
+          const text = pressed && !asPrimary ? role(slot) : name;
+          const toggle = button(text, () => {
+            if (asPrimary) assignments = [pressed ? undefined : device.id, ...nodes];
+            else assignments = [primary, ...(pressed ? nodes.filter((id) => id !== device.id) : [...nodes, device.id])];
+            resetEvidence();
+            showDevices(device.id, name);
+            showSelection();
+            const done = completion();
+            renderRail(done);
+            renderActions(done);
+          }, { disabled: !pressed && (full || duplicate) });
+          toggle.className = 'device-role-toggle';
+          toggle.setAttribute('aria-pressed', String(pressed));
+          toggle.setAttribute('aria-label', text + ' role for ' + device.name);
+          row.append(toggle);
+          if (focusId === device.id && focusRole === name) nextFocus = toggle;
+        }
+        row.dataset.selected = String(slot !== -1);
+        cards.push(row);
+      }
+      const scroll = rows.scrollTop;
+      rows.replaceChildren(...cards);
+      rows.scrollTop = scroll;
+      empty.hidden = cards.length > 0;
+      if (focusId) (nextFocus ?? search).focus({ preventScroll: true });
+    }
+
+    function showSelection() {
+      const [primary, ...nodes] = assignments;
+      primaryCount.textContent = 'Primary ' + Number(Boolean(primary)) + ' of 1';
+      nodeCount.textContent = (requiredNodes === 1 ? 'Node ' : 'Nodes ') + nodes.length + ' of ' + requiredNodes;
+      tagActions.replaceChildren();
+      cloudScope().forEach((device, i) => {
+        if (!device || hasBlueprintTag(device)) return;
+        const message = el('p', role(i) + ' has no Blueprint tag. ');
+        message.append(button('Add dws tag to ' + device.name, () => void run('Adding the Blueprint tag…', async (signal) => {
+          const updated = await api.addBlueprintTag(device, signal);
+          signal.throwIfAborted();
+          inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
+          if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) clearScope();
+          notice = 'The device tag was verified in Collaboration Control Hub.';
+        }), { disabled: !canWrite() }));
+        tagActions.append(message);
+      });
+    }
+
     search.addEventListener('input', () => { query = search.value; showDevices(); });
     showDevices();
-
-    scope().forEach((device, i) => {
-      if (!device || hasBlueprintTag(device)) return;
-      const message = el('p', role(i) + ' has no Blueprint tag. ');
-      message.append(button('Add dws tag to ' + device.name, () => void run('Adding the Blueprint tag…', async (signal) => {
-        const updated = await api.addBlueprintTag(device, signal);
-        signal.throwIfAborted();
-        inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
-        if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) clearScope();
-        notice = 'The device tag was verified in Collaboration Control Hub.';
-      }), { disabled: !canWrite() }));
-      panel.append(message);
-    });
+    showSelection();
   }
 
   function credentialsFor(panel, title, hints = []) {

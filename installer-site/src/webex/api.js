@@ -22,7 +22,8 @@ function deviceRecord(record) {
   const product = text(record.product);
   const tags = texts(record.tags);
   const xapi = permissions.some((permission) => ['xapi', 'xapi:all'].includes(permission.toLowerCase()));
-  const online = ['connected', 'connected_with_issues', 'connected-with-issues', 'issues', 'online'].includes(status.toLowerCase());
+  const connection = status.toLowerCase().replace(/[-_\s]+/g, '');
+  const online = ['connected', 'connectedwithissues', 'issues', 'online', 'onlinewithissues'].includes(connection);
   return { id, serial, status, ip, host, name, product, tags, xapi, online,
     selectable: Boolean(online && xapi && host && serial) };
 }

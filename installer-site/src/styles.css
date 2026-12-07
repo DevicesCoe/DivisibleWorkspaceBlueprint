@@ -552,6 +552,81 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 .workflow-panel > button { justify-self: start; }
 .workflow-panel h2 { margin-top: 8px; }
 
+.device-inventory { display: grid; min-width: 0; gap: 10px; }
+
+.device-inventory-columns, .device-inventory-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(74px, 106px));
+  align-items: center;
+  gap: 10px;
+}
+
+.device-inventory-columns {
+  padding-inline: 17px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.device-inventory-columns > :not(:first-child) { text-align: center; }
+
+.device-inventory-rows {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 8px;
+  max-height: min(55dvh, 38rem);
+  padding: 3px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  list-style: none;
+}
+
+.device-inventory-row {
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--base-bg-default);
+}
+
+.device-inventory-row[data-selected="true"] {
+  border-color: #79b795;
+  background: #f3fbf6;
+}
+
+.device-inventory-details { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.device-inventory-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.device-inventory-meta { color: var(--muted); font-size: 13px; line-height: 1.4; }
+
+.device-inventory-status {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #e1f3e8;
+  color: #215d3f;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.device-inventory-status[data-issues="true"] { background: #fff0cf; color: #764a09; }
+.device-role-toggle { min-height: 44px; padding-inline: 6px; }
+.device-role-toggle:disabled { background: var(--control-bg-disabled); }
+.device-role-toggle[aria-pressed="true"] {
+  border-color: #429667;
+  background: #e1f3e8;
+  color: #145737;
+}
+.device-role-toggle[aria-pressed="true"]::before { content: '✓ '; }
+.device-role-toggle[aria-pressed="true"]:not(:disabled):hover { background: #d3ecde; }
+.device-tag-actions { display: grid; gap: 8px; }
+.device-tag-actions:empty { display: none; }
+
+@media (max-width: 490px) {
+  .device-inventory-columns, .device-inventory-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .device-inventory-columns > :first-child { display: none; }
+  .device-inventory-details { grid-column: 1 / -1; }
+}
+
 .workflow-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
