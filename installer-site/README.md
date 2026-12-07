@@ -25,7 +25,7 @@ The default installer address is `http://localhost:5180`. When local developer t
 
 If a write or readback fails, use the per-Codec progress to identify the affected step, then inspect the device Web UI before retrying. Acknowledged changes may remain. Verify a new plan before repeating deployment. If the room state test fails, use the recovery action to request Split on the Primary Room Navigator, confirm there if prompted, and check every Codec before restarting the test.
 
-The progress rail shows your current step. Use **Continue** to advance. To change earlier choices, choose **Restart installation** and confirm the warning. This returns you to Home and clears the installer session. Changes already applied to Codecs or the Catalyst switch stay in place. The localhost developer gear can still simulate equipment readings and a deployment with sample releases.
+The progress rail shows your current step. Use **Continue** to advance. To change earlier choices, choose **Start over** and confirm the warning. This returns you to Home and clears the installer session. Changes already applied to Codecs or the Catalyst switch stay in place. The localhost developer gear can still simulate equipment readings and a deployment with sample releases.
 
 ## Configure Webex Sign-In
 

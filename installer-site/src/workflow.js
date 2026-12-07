@@ -375,7 +375,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       render();
       return;
     }
-    confirmAction('Restart this installation?', [
+    confirmAction('Start over?', [
       'You’ll return to Home. Your room choices, device selections, and verification progress will be cleared.',
       'The installer will close any Codec connections and clear sign-in information from this session.',
       'Changes already applied to Codecs or the Catalyst switch will stay in place.',
@@ -384,7 +384,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       releaseTag = catalog?.releases[0]?.tag ?? '';
       end();
       onExit();
-    }, { cancelLabel: 'Keep going', confirmLabel: 'Restart installation', danger: true });
+    }, { cancelLabel: 'Keep going', confirmLabel: 'Start over', danger: true });
   }
 
   function completion() {
@@ -1312,7 +1312,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   }
 
   function renderActions(done) {
-    const restart = button('Restart installation', restartInstallation, { danger: true });
+    const restart = button('Start over', restartInstallation, { danger: true });
     actions.replaceChildren(restart);
     if (stage === choiceStage) return;
     const next = nextStage();
