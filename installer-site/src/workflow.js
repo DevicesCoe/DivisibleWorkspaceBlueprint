@@ -314,7 +314,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   function workflowChoice() {
     const cards = el('div', '', 'workflow-choices');
     for (const [value, title, description] of [
-      ['cloud', 'Cloud Workflow', 'Sign in to Webex Control Hub to select Codecs and check local administrator accounts.'],
+      ['cloud', 'Cloud Workflow', 'Sign in to Collaboration Control Hub to select Codecs and check local administrator accounts.'],
       ['local', 'Local Workflow', 'Enter the Codec addresses and sign in directly with local administrator credentials.'],
     ]) {
       const card = button('', () => chooseWorkflow(value));
@@ -420,7 +420,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   function webexStage(panel) {
     if (!webex.accessToken()) {
       panel.append(el('p', webex.configured
-        ? 'Sign in to discover the Codecs in Control Hub.'
+        ? 'Sign in to discover the Codecs in Collaboration Control Hub.'
         : 'Webex Sign-In is unavailable for this installer address. Return to Choose workflow to use Local Workflow.'));
       if (webex.configured) panel.append(button('Sign in to Webex', () => void run('Waiting for Webex Sign-In…', async () => {
         await webex.signIn();
@@ -429,7 +429,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       return;
     }
     const note = el('p', 'Make sure your device is registered and online before proceeding. ');
-    note.append(link('Webex Control Hub', 'https://admin.webex.com'));
+    note.append(link('Collaboration Control Hub', 'https://admin.webex.com'));
     panel.append(note, button(inventory ? 'Refresh Devices' : 'Fetch Devices', () => void run('Reading devices…', async (signal) => {
       const next = await api.inventory(signal);
       signal.throwIfAborted();
@@ -486,7 +486,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
         signal.throwIfAborted();
         inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
         if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) clearScope();
-        notice = 'The device tag was verified in Control Hub.';
+        notice = 'The device tag was verified in Collaboration Control Hub.';
       }), { disabled: !canWrite() }));
       panel.append(message);
     });
@@ -1063,13 +1063,13 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
 
   const renderStage = [architecture, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
 
-  function railStep(index, name, done) {
+  function railStep(index, name, done, { onPath = true } = {}) {
     const item = el('li', '', 'workflow-rail-step');
     if (stage === index) item.setAttribute('aria-current', 'step');
     const completed = index === homeStage || (index === choiceStage && Boolean(mode)) || Boolean(done[index]);
     if (completed) item.classList.add('step-complete');
     const step = button(name, () => go(index), { disabled: index === stage || !canVisit(index, done) });
-    const glyph = completed ? '✓' : (index < 0 ? '•' : String(index + 1));
+    const glyph = !onPath ? '–' : completed ? '✓' : (index < 0 ? '•' : String(index + 1));
     const number = el('span', glyph, 'step-number');
     number.setAttribute('aria-hidden', 'true');
     step.prepend(number);
@@ -1083,11 +1083,21 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     const lanes = el('div', '', 'workflow-lanes');
     const cloud = el('div', '', 'workflow-lane workflow-lane-cloud');
     const local = el('div', '', 'workflow-lane workflow-lane-local');
+    const localSelected = mode === 'local';
+    const cloudLabel = el('span', 'Cloud', 'workflow-lane-label');
+    if (localSelected) cloudLabel.append(el('span', ' Not selected', 'workflow-lane-note'));
     const cloudSteps = el('ol');
-    cloudSteps.append(railStep(webexSignInStage, stageNames[webexSignInStage], done),
-      railStep(accountCheckStage, stageNames[accountCheckStage], done));
-    cloud.append(el('span', 'Cloud', 'workflow-lane-label'), cloudSteps);
-    local.append(el('span', 'Local', 'workflow-lane-label'));
+    cloudSteps.append(...[webexSignInStage, accountCheckStage].map((index) =>
+      railStep(index, stageNames[index], done, { onPath: !localSelected })));
+    cloud.append(cloudLabel, cloudSteps);
+    const localLabel = el('span', 'Local', 'workflow-lane-label');
+    if (localSelected) {
+      const check = el('span', '✓', 'workflow-lane-check');
+      check.setAttribute('aria-hidden', 'true');
+      localLabel.prepend(check);
+      localLabel.append(el('span', ' workflow selected', 'sr-only'));
+    }
+    local.append(localLabel);
     lanes.append(cloud, local);
     fork.append(junction, lanes);
     fork.dataset.route = mode;

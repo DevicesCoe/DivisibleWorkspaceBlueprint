@@ -57,6 +57,7 @@ h1, h2, p, dl, ul { margin: 0; }
 .installer-page { flex: 1 0 auto; }
 
 .installation-rail {
+  --rail-complete-text: #b8e8d3;
   position: sticky;
   top: 0;
   height: 100dvh;
@@ -170,7 +171,7 @@ h1 {
 .installation-steps .step-complete .step-number {
   border-color: #87b9a4;
   background: #224b3f;
-  color: #b8e8d3;
+  color: var(--rail-complete-text);
 }
 
 .home-page {
@@ -570,6 +571,8 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
   --flow-route: #a4d5ff;
 }
 
+.workflow-fork[data-route="local"] { --flow-route: var(--rail-complete-text); }
+
 .workflow-rail ol { grid-template-columns: minmax(0, 1fr); }
 .workflow-rail .workflow-track { gap: 0; }
 .workflow-track > .workflow-rail-step { position: relative; }
@@ -668,7 +671,18 @@ summary { cursor: pointer; width: fit-content; font-weight: 600; }
   font-weight: 650;
 }
 
-.workflow-lane-local .workflow-lane-label { margin-inline: auto; }
+.workflow-lane-local .workflow-lane-label { margin-inline: auto; white-space: nowrap; }
+.workflow-lane-note { margin-inline-start: 5px; font-size: 11px; font-weight: 400; }
+.workflow-lane-check { margin-inline-end: 3px; }
+
+.workflow-fork[data-route="local"]::before,
+.workflow-fork[data-route="local"]::after { border-color: var(--flow-route); }
+
+.workflow-fork[data-route="local"] .workflow-lanes::before,
+.workflow-fork[data-route="local"] .workflow-lanes::after {
+  border-color: var(--flow-route);
+  border-inline-start-color: var(--flow-track);
+}
 
 .workflow-fork[data-route="cloud"] .workflow-lane-cloud::before,
 .workflow-fork[data-route="local"] .workflow-lane-local::before { border-color: var(--flow-route); }

@@ -1,5 +1,5 @@
 const repository = 'https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint';
-const controlHub = { label: 'Open Control Hub', href: 'https://admin.webex.com/' };
+const controlHub = { label: 'Open Collaboration Control Hub', href: 'https://admin.webex.com/' };
 
 const switchModels = [
   ['C9200CX-8P', 'Catalyst 9200CX · 8 ports'],
@@ -78,9 +78,9 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
   const registrationSteps = [
     ...(cloud ? [{
       id: 'cloud-template',
-      title: 'Create the configuration template in Control Hub',
-      certification: 'I created the baseline configuration template in Control Hub',
-      detail: 'Create the baseline settings template in Control Hub before powering on and registering the codecs.',
+      title: 'Create the configuration template in Collaboration Control Hub',
+      certification: 'I created the baseline configuration template in Collaboration Control Hub',
+      detail: 'Create the baseline settings template in Collaboration Control Hub before powering on and registering the codecs.',
       links: [controlHub],
     }] : []),
     {
@@ -88,7 +88,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
       title: 'Power on and register the codecs',
       certification: 'the Primary Codec and ' + nodeLabel + ' are powered on and registered',
       detail: cloud
-        ? 'Register the Primary Codec and ' + nodeLabel + ' to their own Control Hub workspaces.'
+        ? 'Register the Primary Codec and ' + nodeLabel + ' to their own Collaboration Control Hub workspaces.'
         : 'Register the Primary Codec and ' + nodeLabel + ' to the deployment’s call-control system.',
       requires: cloud ? ['wiring', 'switch-provisioning', 'cloud-template'] : ['wiring', 'switch-provisioning'],
       links: cloud ? [controlHub] : [],
@@ -101,7 +101,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
     title: cloud ? 'Configure the Node room accounts and access' : 'Create the local codec administrator accounts',
     certification: 'the required local Node accounts are configured and I have administrator access to the Primary Codec',
     detail: (cloud
-      ? 'In Control Hub, use Run xCommand on each Node device to create the local account. '
+      ? 'In Collaboration Control Hub, use Run xCommand on each Node device to create the local account. '
       : 'In each Node codec’s Web UI, create the local administrator account. ') +
       'Have administrator access for the Primary Codec ready.',
     requires: cloud ? ['baseline'] : ['registration'],
@@ -111,7 +111,7 @@ export function prerequisites({ registration, topology, schedulerPanels, switchM
     id: 'baseline',
     title: 'Apply the baseline settings to every codec',
     certification: 'I applied the required baseline settings to every codec',
-    detail: (cloud ? 'Apply the Control Hub template to all the codecs. ' : 'Apply the settings in each codec’s Web UI. ') +
+    detail: (cloud ? 'Apply the Collaboration Control Hub template to all the codecs. ' : 'Apply the settings in each codec’s Web UI. ') +
       'Set Macros and HTTPClient Mode to On, AllowInsecureHTTPS to True, and CameraConfigMode to Auto as specified by the Blueprint.',
     evidence: 'baseline',
     requires: cloud ? ['registration'] : ['node-accounts'],
