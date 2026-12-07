@@ -562,10 +562,9 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 .workflow-choices .workflow-choice {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto 1fr;
-  align-content: start;
-  gap: 10px 18px;
-  min-height: 172px;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 9px 18px;
+  min-height: 228px;
   padding: 24px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -579,8 +578,40 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
   background: var(--base-bg-default);
 }
 
+.workflow-choice-visual {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 10px;
+  background: #eaf4fe;
+  color: var(--accent-active);
+}
+
+.workflow-card-icon {
+  width: 32px;
+  height: 32px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.workflow-choice-title,
+.workflow-choice-description,
+.workflow-choice-footnote { grid-column: 1 / -1; }
+
 .workflow-choice-title { font-size: 20px; font-weight: 650; }
-.workflow-choice-description { grid-column: 1; color: var(--muted); font-weight: 400; line-height: 1.5; }
+.workflow-choice-description { color: var(--muted); font-weight: 400; line-height: 1.5; }
+.workflow-choice-footnote {
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
 .workflow-choice-arrow { grid-column: 2; grid-row: 1; color: var(--accent-active); font-size: 22px; }
 
 .workflow-rail {
@@ -744,7 +775,7 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 
 @media (max-width: 580px) {
   .workflow-choices { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .workflow-choices .workflow-choice { min-height: 124px; padding: 18px; }
+  .workflow-choices .workflow-choice { min-height: 0; padding: 18px; }
 }
 
 .workflow-architecture { gap: 14px; }

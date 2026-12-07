@@ -407,15 +407,34 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
   function workflowChoice() {
     const cards = el('div', '', 'workflow-choices');
-    for (const [value, title, description] of [
-      ['cloud', 'Cloud Workflow', 'Sign in to Collaboration Control Hub to select Codecs and check local administrator accounts.'],
-      ['local', 'Local Workflow', 'Enter the Codec addresses and sign in directly with local administrator credentials.'],
+    for (const [value, title, description, footnote, illustration] of [
+      [
+        'cloud', 'Cloud Workflow',
+        'Sign in to Collaboration Control Hub to select Codecs and check local administrator accounts.',
+        'For Cloud or Edge for Devices', cloudIcon('workflow-card-icon'),
+      ],
+      [
+        'local', 'Local Workflow',
+        'Enter the Codec addresses and sign in directly with local administrator credentials.',
+        'For On Premise, Cloud or Edge for Devices', machineStackIcon(),
+      ],
     ]) {
       const card = button('', () => chooseWorkflow(value));
       card.className = 'workflow-choice';
-      card.append(el('span', title, 'workflow-choice-title'), el('span', description, 'workflow-choice-description'),
-        el('span', '→', 'workflow-choice-arrow'));
-      card.lastChild.setAttribute('aria-hidden', 'true');
+      const visual = el('span', '', 'workflow-choice-visual');
+      const heading = el('span', title, 'workflow-choice-title');
+      const detail = el('span', description, 'workflow-choice-description');
+      const note = el('span', footnote, 'workflow-choice-footnote');
+      const arrow = el('span', '→', 'workflow-choice-arrow');
+      heading.id = 'workflow-' + value + '-title';
+      detail.id = 'workflow-' + value + '-description';
+      note.id = 'workflow-' + value + '-footnote';
+      card.setAttribute('aria-labelledby', heading.id);
+      card.setAttribute('aria-describedby', detail.id + ' ' + note.id);
+      visual.setAttribute('aria-hidden', 'true');
+      arrow.setAttribute('aria-hidden', 'true');
+      visual.append(illustration);
+      card.append(visual, heading, detail, note, arrow);
       cards.append(card);
     }
     root.append(cards);
@@ -1210,9 +1229,19 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
   const renderStage = [architecture, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
 
-  function cloudIcon() {
-    const icon = svgNode('svg', { viewBox: '0 0 24 24', class: 'workflow-cloud-icon' });
+  function cloudIcon(className = 'workflow-cloud-icon') {
+    const icon = svgNode('svg', { viewBox: '0 0 24 24', class: className });
     icon.append(svgNode('path', { d: 'M6.5 18a4.5 4.5 0 0 1-.45-8.98 6 6 0 0 1 11.53-1.43A5.25 5.25 0 0 1 18.25 18z' }));
+    return icon;
+  }
+
+  function machineStackIcon() {
+    const icon = svgNode('svg', { viewBox: '0 0 24 24', class: 'workflow-card-icon' });
+    for (const y of [3, 9.5, 16]) {
+      icon.append(svgNode('rect', { x: 3, y, width: 18, height: 5, rx: 1.3 }),
+        svgNode('circle', { cx: 6.7, cy: y + 2.5, r: .55 }),
+        svgNode('path', { d: 'M15.5 ' + (y + 2.5) + 'h2.5' }));
+    }
     return icon;
   }
 
