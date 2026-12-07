@@ -25,6 +25,9 @@ const stageNames = [
   'Component Confirmation', 'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
 ];
 const models = ['Codec EQ', 'Codec Pro', 'Codec Pro G2'];
+const defaultRoom = () => ({
+  topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: '',
+});
 const role = (i) => i ? 'Node ' + i : 'Primary Codec';
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -93,7 +96,7 @@ function credentialFields(container, labelText, defaultUsername = '') {
 
 export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, onExit }) {
   let active = false;
-  let stage = choiceStage;
+  let stage = architectureStage;
   let mode;
   let busy;
   let notice = '';
@@ -101,7 +104,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   let catalog;
   let release;
   let releaseTag = '';
-  let room = { topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: 'cloud' };
+  let room = defaultRoom();
   let inventory;
   let localDraft = [];
   let localScope = [];
@@ -147,7 +150,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   const cloudScope = () => assignments.map((id) => inventory?.devices.find((device) => device.id === id));
   const scope = () => mode === 'cloud' ? cloudScope() : localScope;
   const route = () => [
-    homeStage, choiceStage, architectureStage,
+    homeStage, architectureStage, choiceStage,
     ...(mode === 'cloud' ? [webexSignInStage, accountCheckStage] : []),
     ...sharedStages,
   ];
@@ -220,7 +223,7 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
     busy?.abort();
     busy = undefined;
     resetRoute();
-    stage = choiceStage;
+    stage = architectureStage;
     root.hidden = true;
     rail.hidden = true;
     root.replaceChildren();
@@ -259,7 +262,8 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   function canVisit(index, done) {
     const path = route();
     const position = path.indexOf(index);
-    return position >= 0 && (index < 0 || (mode && path.slice(2, position).every((step) => done[step])));
+    return position >= 0 && path.slice(1, position).every((step) =>
+      step === choiceStage ? Boolean(mode) : done[step]);
   }
 
   function go(index) {
@@ -277,7 +281,6 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
       onExit();
       return;
     }
-    if (index === choiceStage) resetRoute();
     stage = index;
     window.scrollTo(0, 0);
     render(true);
@@ -299,15 +302,13 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   }
 
   function chooseWorkflow(picked) {
-    resetRoute();
-    mode = picked;
-    room = {
-      topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false,
-      registration: mode === 'cloud' ? 'cloud' : 'premise',
-    };
-    go(architectureStage);
-    if (!catalog) loadCatalog();
-    else if (!release && releaseTag) verifyArchitectureRelease();
+    if (!canVisit(choiceStage, completion())) return;
+    if (mode !== picked) {
+      resetRoute();
+      mode = picked;
+      room.registration = mode === 'cloud' ? 'cloud' : 'premise';
+    }
+    go(mode === 'cloud' ? webexSignInStage : localSignInStage);
   }
 
   function workflowChoice() {
@@ -1065,9 +1066,10 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
   function railStep(index, name, done) {
     const item = el('li', '', 'workflow-rail-step');
     if (stage === index) item.setAttribute('aria-current', 'step');
-    if ((index < stage && index < 0) || (index >= 0 && done[index])) item.classList.add('step-complete');
+    const completed = index === homeStage || (index === choiceStage && Boolean(mode)) || Boolean(done[index]);
+    if (completed) item.classList.add('step-complete');
     const step = button(name, () => go(index), { disabled: index === stage || !canVisit(index, done) });
-    const glyph = index < 0 ? (index < stage ? '✓' : '•') : (done[index] ? '✓' : String(index + 1));
+    const glyph = completed ? '✓' : (index < 0 ? '•' : String(index + 1));
     const number = el('span', glyph, 'step-number');
     number.setAttribute('aria-hidden', 'true');
     step.prepend(number);
@@ -1094,9 +1096,10 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
 
   function renderRail(done) {
     const steps = el('ol', '', 'workflow-track');
-    steps.append(railStep(homeStage, 'Home', done), railStep(choiceStage, 'Choose workflow', done));
+    steps.append(railStep(homeStage, 'Home', done), railStep(architectureStage, stageNames[architectureStage], done),
+      railStep(choiceStage, 'Choose workflow', done));
     if (mode) {
-      steps.append(railStep(architectureStage, stageNames[architectureStage], done), signInBranch(done));
+      steps.append(signInBranch(done));
       for (const index of sharedStages) steps.append(railStep(index, stageNames[index], done));
     }
     rail.replaceChildren(steps);
@@ -1144,9 +1147,13 @@ export function mountWorkflow({ root, rail, catalogUrl, connect, pagesPreview, o
 
   function start() {
     active = true;
+    stage = architectureStage;
+    room = defaultRoom();
     root.hidden = false;
     rail.hidden = false;
     render(true);
+    if (!catalog) loadCatalog();
+    else if (!release && releaseTag) verifyArchitectureRelease();
   }
 
   return { start, end, active: () => active };

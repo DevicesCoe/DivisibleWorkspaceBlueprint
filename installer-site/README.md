@@ -1,6 +1,6 @@
 # Divisible Workspace Blueprint Installer
 
-The web installer verifies a Blueprint release and guides you from Room Architecture through Deployment and Verification. Start at Home, then choose your installation workflow. The on-device Setup Wizard remains available for installations that use the existing Cloud or Premise guides.
+The web installer verifies a Blueprint release and guides you from Room Architecture through Deployment and Verification. Start at Home, select your Room Architecture, and choose your installation workflow. The on-device Setup Wizard remains available for installations that use the existing Cloud or Premise guides.
 
 ## Run locally
 
@@ -16,7 +16,7 @@ The default installer address is `http://localhost:5180`. When local developer t
 
 ## Installer workflow
 
-1. **Choose a workflow and select Room Architecture.** After **Start installation**, pick **Cloud Workflow** to select Codecs in Webex Control Hub, or **Local Workflow** if you have their addresses and credentials. Both paths ask for a verified release, Two or Three rooms, and the Catalyst model. Current releases use Cisco Rooms and require RoomOS 11.31 or newer. Microsoft Teams Rooms is marked Future.
+1. **Select Room Architecture and choose a workflow.** After **Start installation**, select a verified release, Two or Three rooms, and the Catalyst model. Current releases use Cisco Rooms and require RoomOS 11.31 or newer. Microsoft Teams Rooms is marked Future. Continue and pick **Cloud Workflow** to select Codecs in Webex Control Hub, or **Local Workflow** if you have their addresses and credentials. Both paths use the Room Architecture you selected.
 2. **Cloud only: Webex Sign-In and account checks.** Fetch the inventory, assign one Primary Codec and one Node Codec per additional room, and verify active local administrator accounts. If cloud account creation is unavailable, use Users in the Codec Web UI and check again. RoomOS can require the acting administrator's own passphrase when creating another administrator. The installer holds Webex access for up to three hours, subject to the provider expiry.
 3. **Local Sign-In.** Both workflows connect directly to each Codec on the same screen. Cloud Workflow uses the addresses and serial numbers selected in Control Hub. Local Workflow asks you to enter them. Open the installer from a computer on the management network, trust each Codec HTTPS certificate in its Web UI, and allow browser local network access if prompted. The installer verifies serial numbers and administrator access. The current Blueprint runtime needs one common Node administrator account for the room macros, even when installer sign-ins use distinct credentials.
 4. **Component Confirmation and Codec Validation.** Inspect the installed hardware, wiring, switch USB preparation, and any Booking Navigators. Read the observed baseline and review any available corrections before approving them. The installer compares the chosen Codec models with the local readings.
@@ -25,7 +25,7 @@ The default installer address is `http://localhost:5180`. When local developer t
 
 If a write or readback fails, use the per-Codec progress to identify the affected step, then inspect the device Web UI before retrying. Acknowledged changes may remain. Verify a new plan before repeating deployment. If the room state test fails, use the recovery action to request Split on the Primary Room Navigator, confirm there if prompted, and check every Codec before restarting the test.
 
-Returning to the workflow picker or Home clears the device sessions and any Webex token. The localhost developer gear can still simulate equipment readings and a deployment with sample releases.
+Switching workflows or returning Home clears the device sessions and any Webex token. The localhost developer gear can still simulate equipment readings and a deployment with sample releases.
 
 ## Configure Webex Sign-In
 
