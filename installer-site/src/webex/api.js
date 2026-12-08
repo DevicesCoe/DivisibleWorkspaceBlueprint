@@ -4,6 +4,11 @@ import { blueprintVersionTag, deploymentTagPatch, isBlueprintVersionTag } from '
 const base = new URL('https://webexapis.com/v1/');
 const text = (value) => typeof value === 'string' ? value.trim() : '';
 const texts = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [];
+const softwareExperienceByPlatform = new Map([
+  ['cisco', 'cisco'],
+  ['microsoftteamsroom', 'mtr'],
+  ['microsoftteamsrooms', 'mtr'],
+]);
 
 function avatarUrl(value) {
   try {
@@ -27,6 +32,7 @@ function deviceRecord(record) {
   const name = text(record.displayName) || serial || 'Unnamed Codec';
   const product = text(record.product);
   const type = text(record.type).toLowerCase();
+  const softwareExperience = softwareExperienceByPlatform.get(text(record.devicePlatform).toLowerCase());
   const compatible = supportedCodecModels.includes(codecModel(product));
   const tags = texts(record.tags);
   const xapi = permissions.some((permission) => ['xapi', 'xapi:all'].includes(permission.toLowerCase()));
@@ -36,7 +42,16 @@ function deviceRecord(record) {
   const status = hasIssues ? 'Online with issues' : online ? 'Online' : offline ? 'Offline' : 'Status unknown';
   const video = type === 'roomdesk' || (!type && compatible);
   const visible = Boolean(video && xapi && host && serial);
-  return { id, serial, status, ip, host, name, product, tags, visible, compatible, selectable: visible && online && compatible };
+  return {
+    id, serial, status, ip, host, name, product, tags, softwareExperience, visible, compatible,
+    selectable: visible && online && compatible,
+  };
+}
+
+export function sameWebexTarget(observed, selected) {
+  return Boolean(observed?.selectable && observed.softwareExperience &&
+    observed.softwareExperience === selected.softwareExperience && observed.id === selected.id &&
+    observed.serial === selected.serial && observed.host === selected.host);
 }
 
 function nextPage(link, current) {
@@ -74,7 +89,7 @@ export function createWebexApi(session, { local = false } = {}) {
     return response;
   }
 
-  async function inventory(signal) {
+  async function inventory(softwareExperience, signal) {
     const records = new Map();
     const visited = new Set();
     let partial = '';
@@ -99,7 +114,10 @@ export function createWebexApi(session, { local = false } = {}) {
         break;
       }
     }
-    return { devices: [...records.values()].sort((a, b) => a.name.localeCompare(b.name)), partial };
+    const devices = [...records.values()]
+      .filter((device) => device.softwareExperience && device.softwareExperience === softwareExperience)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { devices, partial };
   }
 
   async function command(id, name, arguments_, signal) {
@@ -150,7 +168,7 @@ export function createWebexApi(session, { local = false } = {}) {
 
   async function updateBlueprintTags(device, signal, releaseTag) {
     const current = await deviceDetails(device.id, signal);
-    if (!current.selectable || current.serial !== device.serial || current.host !== device.host) return current;
+    if (!sameWebexTarget(current, device)) return current;
     const path = 'devices/' + encodeURIComponent(device.id);
     const versionTag = blueprintVersionTag(releaseTag);
     const patch = deploymentTagPatch(current.tags, versionTag);

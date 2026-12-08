@@ -11,7 +11,7 @@ import { roomPlan } from './plan.js';
 import { installationGuide, prerequisites, supportedSwitches } from './prerequisites.js';
 import { fetchCatalog, verifyRelease } from './releases.js';
 import { inspectAccounts, provisionAccounts } from './webex/accounts.js';
-import { createWebexApi } from './webex/api.js';
+import { createWebexApi, sameWebexTarget } from './webex/api.js';
 import { createWebexSession } from './webex/oauth.js';
 import { blueprintTags, blueprintVersionTag } from './webex/tags.js';
 
@@ -31,6 +31,10 @@ const stageNames = [
   'Room Architecture', 'Webex Sign-In', 'Local administrator accounts', 'Local Sign-In',
   'Component Confirmation', 'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
 ];
+const softwareExperiences = {
+  cisco: { name: 'Cisco Rooms', logo: ciscoLogo },
+  mtr: { name: 'Microsoft Teams Rooms', logo: teamsLogo },
+};
 const defaultRoom = () => ({
   topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: '',
 });
@@ -111,10 +115,10 @@ function switchDiagram(portCount) {
   return diagram;
 }
 
-function platformLogo(source) {
-  const image = el('img', '', 'architecture-platform-logo');
+function platformLogo(source, { className = 'architecture-platform-logo', alt = '' } = {}) {
+  const image = el('img', '', className);
   image.src = source;
-  image.alt = '';
+  image.alt = alt;
   return image;
 }
 
@@ -575,14 +579,24 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
     panel.append(optionGroup('Software Experience', 'software-experience', [
       {
-        value: 'cisco', name: 'Cisco Rooms', visual: platformLogo(ciscoLogo),
+        value: 'cisco', name: softwareExperiences.cisco.name, visual: platformLogo(softwareExperiences.cisco.logo),
         description: 'Cisco’s native meeting and room controls on RoomOS.',
       },
       {
-        value: 'mtr', name: 'Microsoft Teams Rooms', badge: 'Future', visual: platformLogo(teamsLogo),
+        value: 'mtr', name: softwareExperiences.mtr.name, badge: 'Future', visual: platformLogo(softwareExperiences.mtr.logo),
         description: 'MTR on Cisco RoomOS.', disabled: true,
       },
-    ], room.experience, { cards: true }));
+    ], room.experience, {
+      cards: true,
+      onChange: (experience) => {
+        room.experience = experience;
+        inventory = undefined;
+        query = '';
+        clearScope();
+        render();
+        document.getElementById('software-experience-' + experience)?.focus({ preventScroll: true });
+      },
+    }));
 
     const booking = el('label', '', 'architecture-option architecture-booking');
     const imageFrame = el('span', '', 'architecture-booking-image');
@@ -800,12 +814,12 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       root.querySelector('#webex-devices-ready')?.focus({ preventScroll: true });
     });
     panel.append(readiness, button(inventory ? 'Refresh Devices' : 'Fetch Devices', () => void run('Reading devices…', async (signal) => {
-      const next = await api.inventory(signal);
+      const next = await api.inventory(room.experience, signal);
       signal.throwIfAborted();
       const changed = scope().some((old, i) => {
         if (!old) return false;
         const nextDevice = next.devices.find(({ id }) => id === assignments[i]);
-        return !nextDevice?.selectable || old.serial !== nextDevice.serial || old.host !== nextDevice.host;
+        return !sameWebexTarget(nextDevice, old);
       });
       inventory = next;
       if (changed) clearScope();
@@ -830,7 +844,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       steps.push('Select ' + missingNodes + (selectedNodes ? ' more' : '') + ' Node Codec' + (missingNodes === 1 ? '.' : 's.'));
     }
     if (inventory.devices.filter(({ selectable }) => selectable).length < count()) {
-      steps.push('There are too few selectable Codecs for this room. Check their online status and xAPI access, then refresh the inventory.');
+      steps.push('There are too few selectable Codecs for ' + softwareExperiences[room.experience].name +
+        '. Check their Software Experience, online status, and xAPI access, then refresh the inventory.');
     }
     if (!steps.length && !completeScope()) steps.push('Select a different Codec for each role.');
     return steps;
@@ -915,7 +930,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const visible = inventory.devices.filter((device) => device.visible)
       .sort((left, right) => Number(right.selectable) - Number(left.selectable) || Number(right.compatible) - Number(left.compatible));
     if (!visible.length) {
-      panel.append(el('p', 'No video devices have xAPI access, a management address, and a serial number.'));
+      panel.append(el('p', 'No video devices match ' + softwareExperiences[room.experience].name +
+        ' with xAPI access, a management address, and a serial number.'));
       return;
     }
 
@@ -963,9 +979,11 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         const row = el('li', '', 'device-inventory-row');
         const details = el('div', '', 'device-inventory-details');
         const title = el('div', '', 'device-inventory-title');
+        const experience = softwareExperiences[device.softwareExperience];
+        const logo = platformLogo(experience.logo, { className: 'device-experience-logo', alt: experience.name });
         const status = el('span', device.status, 'device-inventory-status');
         status.dataset.tone = device.status === 'Offline' ? 'negative' : device.status === 'Online with issues' ? 'warning' : 'positive';
-        title.append(el('strong', device.name), status);
+        title.append(logo, el('strong', device.name), status);
         if (!device.compatible) {
           const incompatible = el('span', 'Incompatible', 'device-inventory-status');
           incompatible.dataset.tone = 'negative';
@@ -1473,8 +1491,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         const targets = scope();
         const currentScope = await Promise.all(targets.map(({ id }) => api.deviceDetails(id, signal)));
         signal.throwIfAborted();
-        if (currentScope.some((device, i) => !device.selectable ||
-            device.serial !== targets[i].serial || device.host !== targets[i].host)) {
+        if (currentScope.some((device, i) => !sameWebexTarget(device, targets[i]))) {
           clearScope();
           inventory = undefined;
           stage = webexSignInStage;
@@ -1632,7 +1649,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         try {
           const updated = await api.updateBlueprintTags(device, signal, releaseTag);
           signal.throwIfAborted();
-          if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) {
+          if (!sameWebexTarget(updated, device)) {
             throw new Error('The verified device changed.');
           }
           inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
