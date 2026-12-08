@@ -1136,10 +1136,9 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
   .cloud-account-options .architecture-segments { grid-template-columns: minmax(0, 1fr); }
 }
 
-.architecture-cards {
+.architecture-segments-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
 }
 
 .architecture-option {
@@ -1153,12 +1152,9 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
   cursor: pointer;
 }
 
-.architecture-cards .architecture-option {
+.architecture-segments-grid .architecture-option {
   min-height: 76px;
   padding: 12px 14px;
-  border-color: var(--border);
-  border-radius: 10px;
-  background: var(--base-bg-default);
 }
 
 .architecture-option:not(:has(input:disabled)):hover { border-color: var(--accent); }
@@ -1214,11 +1210,11 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
 .architecture-scope { margin-top: -7px; }
 
 @media (max-width: 580px) {
-  .architecture-cards { grid-template-columns: minmax(0, 1fr); }
-  .architecture-cards .architecture-option { min-height: 66px; }
+  .architecture-segments-grid { grid-template-columns: minmax(0, 1fr); }
+  .architecture-segments-grid .architecture-option { min-height: 66px; }
 }
 
-.architecture-experience-group .architecture-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
+.architecture-experience-group .architecture-segments-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
 
 .architecture-booking {
   display: grid;
@@ -1254,7 +1250,7 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
   cursor: pointer;
 }
 
-.architecture-switch-group .architecture-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.architecture-switch-group .architecture-segments-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .architecture-switch-group .architecture-option {
   flex-direction: column;
@@ -1274,7 +1270,7 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
 .architecture-option:has(input:checked) .architecture-switch-diagram { color: var(--accent-active); }
 
 @media (max-width: 870px) {
-  .architecture-switch-group .architecture-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .architecture-switch-group .architecture-segments-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 420px) {

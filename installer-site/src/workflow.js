@@ -124,9 +124,10 @@ function platformLogo(source, { className = 'architecture-platform-logo', alt = 
   return image;
 }
 
-function optionGroup(title, name, options, selected, { cards = false, description, onChange } = {}) {
+function optionGroup(title, name, options, selected, { grid = false, description, onChange } = {}) {
   const group = el('fieldset', '', 'architecture-group');
-  const choices = el('div', '', cards ? 'architecture-cards' : 'architecture-segments');
+  const choices = el('div', '', 'architecture-segments');
+  if (grid) choices.classList.add('architecture-segments-grid');
   const legend = el('legend', title);
   markRequired(legend);
   group.append(legend);
@@ -738,7 +739,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       { value: 'two-way', name: 'Two rooms', visual: roomDiagram(2) },
       { value: 'three-way', name: 'Three rooms', visual: roomDiagram(3) },
     ], room.topology, {
-      cards: true,
+      grid: true,
       onChange: (topology) => {
         room.topology = topology;
         if (!supportedSwitches(topology).some(([model]) => model === room.switchModel)) room.switchModel = '';
@@ -764,7 +765,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         description: 'Zoom Rooms as the primary room experience on Cisco RoomOS.', disabled: true,
       },
     ], room.experience, {
-      cards: true,
+      grid: true,
       onChange: (experience) => {
         room.experience = experience;
         inventory = undefined;
@@ -808,7 +809,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       return { value: model, name: model, description: ports + ' ports', visual: switchDiagram(ports) };
     });
     const switchGroup = optionGroup('Catalyst switch', 'catalyst-switch', switchOptions, room.switchModel, {
-      cards: true,
+      grid: true,
       onChange: (model) => {
         room.switchModel = model;
         clearScope();
