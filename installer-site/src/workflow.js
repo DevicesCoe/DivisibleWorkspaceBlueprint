@@ -2,6 +2,16 @@ import ciscoLogo from './assets/cisco-logo.png';
 import bookingNavigatorImage from './assets/cisco-room-navigator-wall.png';
 import teamsLogo from './assets/microsoft-teams.svg';
 import zoomLogo from './assets/zoom-logo.png';
+import diagram2WEQ8P from './assets/wire-diagrams/2W-EQ-8P.png';
+import diagram2WEQ12P from './assets/wire-diagrams/2W-EQ-12P.png';
+import diagram2WEQ24P from './assets/wire-diagrams/2W-EQ-24P.png';
+import diagram2WG28P from './assets/wire-diagrams/2W-G2-8P.png';
+import diagram2WG212P from './assets/wire-diagrams/2W-G2-12P.png';
+import diagram2WG224P from './assets/wire-diagrams/2W-G2-24P.png';
+import diagram3WEQ12P from './assets/wire-diagrams/3W-EQ-12P.png';
+import diagram3WEQ24P from './assets/wire-diagrams/3W-EQ-24P.png';
+import diagram3WG212P from './assets/wire-diagrams/3W-G2-12P.png';
+import diagram3WG224P from './assets/wire-diagrams/3W-G2-24P.png';
 import { checkMacroCapacity } from './capacity.js';
 import { inspectCatalyst, persistCatalyst } from './catalyst.js';
 import { applyCodecCorrections, codecReady, inspectCodec } from './codec-validation.js';
@@ -20,18 +30,32 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 const homeStage = -2;
 const choiceStage = -1;
 const architectureStage = 0;
-const webexSignInStage = 1;
-const accountCheckStage = 2;
-const localSignInStage = 3;
-const componentConfirmationStage = 4;
-const validationStage = 5;
-const switchConfigurationStage = 6;
-const deploymentIndex = 7;
+const readinessStage = 1;
+const webexSignInStage = 2;
+const accountCheckStage = 3;
+const localSignInStage = 4;
+const componentConfirmationStage = 5;
+const validationStage = 6;
+const switchConfigurationStage = 7;
+const deploymentIndex = 8;
 const sharedStages = [localSignInStage, componentConfirmationStage, validationStage, switchConfigurationStage, deploymentIndex];
 const stageNames = [
-  'Room Architecture', 'Webex Sign-In', 'Local administrator accounts', 'Local Sign-In',
+  'Room Architecture', 'Installation Readiness', 'Webex Sign-In', 'Local administrator accounts', 'Local Sign-In',
   'Component Confirmation', 'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
 ];
+const repository = 'https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint';
+const wiringDiagramImages = {
+  '2W-EQ-8P.pdf': diagram2WEQ8P,
+  '2W-EQ-12P.pdf': diagram2WEQ12P,
+  '2W-EQ-24P.pdf': diagram2WEQ24P,
+  '2W-G2-8P.pdf': diagram2WG28P,
+  '2W-G2-12P.pdf': diagram2WG212P,
+  '2W-G2-24P.pdf': diagram2WG224P,
+  '3W-EQ-12P.pdf': diagram3WEQ12P,
+  '3W-EQ-24P.pdf': diagram3WEQ24P,
+  '3W-G2-12P.pdf': diagram3WG212P,
+  '3W-G2-24P.pdf': diagram3WG224P,
+};
 const softwareExperiences = {
   cisco: { name: 'Cisco Rooms', logo: ciscoLogo },
   mtr: { name: 'Microsoft Teams Rooms', logo: teamsLogo },
@@ -40,6 +64,7 @@ const softwareExperiences = {
 const defaultRoom = () => ({
   topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: '',
 });
+const defaultReadiness = () => ({ codecFamily: '', wiring: false, usb: false, switch: false });
 const role = (i) => i ? 'Node ' + i : 'Primary Codec';
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -384,6 +409,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let release;
   let releaseTag = '';
   let room = defaultRoom();
+  let readiness = defaultReadiness();
   let inventory;
   let webexProfile;
   let signingInToWebex = false;
@@ -441,7 +467,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   const cloudScope = () => assignments.map((id) => inventory?.devices.find((device) => device.id === id));
   const scope = () => mode === 'cloud' ? cloudScope() : localScope;
   const route = () => [
-    homeStage, architectureStage, choiceStage,
+    homeStage, architectureStage, readinessStage, choiceStage,
     ...(mode === 'cloud' ? [webexSignInStage, accountCheckStage] : []),
     ...sharedStages,
   ];
@@ -627,6 +653,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const cloud = mode === 'cloud';
     return [
       Boolean(release && room.switchModel),
+      Boolean(readiness.wiring && readiness.usb && readiness.switch && readiness.codecFamily),
       cloud && Boolean(webex.accessToken() && webexDevicesReady && completeScope()),
       cloud && accountSelectionConfirmed,
       Boolean(sessions.length === count() && sessions.every(Boolean)),
@@ -781,6 +808,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       grid: true,
       onChange: (topology) => {
         room.topology = topology;
+        readiness = defaultReadiness();
         if (!supportedSwitches(topology).some(([model]) => model === room.switchModel)) room.switchModel = '';
         clearScope();
         render();
@@ -836,6 +864,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     scheduler.setAttribute('aria-describedby', bookingDescription.id);
     scheduler.addEventListener('change', () => {
       room.schedulerPanels = scheduler.checked;
+      readiness.wiring = false;
       clearScope();
       render();
       document.getElementById(scheduler.id)?.focus({ preventScroll: true });
@@ -851,6 +880,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       grid: true,
       onChange: (model) => {
         room.switchModel = model;
+        readiness = defaultReadiness();
         clearScope();
         render();
         document.getElementById('catalyst-switch-' + model)?.focus({ preventScroll: true });
@@ -858,6 +888,95 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     });
     switchGroup.classList.add('architecture-switch-group');
     panel.append(switchGroup);
+  }
+
+  function readinessStageView(panel) {
+    panel.classList.add('readiness-panel');
+    panel.append(
+      el('p', 'Confirm the physical installation is complete and ready for device preparation.', 'readiness-intro'),
+      el('h2', 'Review the room wiring'),
+      el('p', 'Choose the Codec family installed in this room to show the corresponding diagram for the selected room count and Catalyst switch.'),
+    );
+
+    const family = select([
+      ['', 'Select the installed Codec family'],
+      ['EQ', 'Codec EQ'],
+      ['G2', 'Codec Pro G2'],
+      ['Pro', 'Codec Pro'],
+    ], readiness.codecFamily);
+    family.id = 'readiness-codec-family';
+    family.required = true;
+    family.addEventListener('change', () => {
+      readiness.codecFamily = family.value;
+      readiness.wiring = false;
+      render();
+      document.getElementById('readiness-codec-family')?.focus({ preventScroll: true });
+    });
+    panel.append(label('Installed Codec family', family, { required: true }));
+
+    if (readiness.codecFamily && room.switchModel) {
+      const portCount = room.switchModel.match(/-(\d+)P$/)?.[1];
+      const prefix = room.topology === 'three-way' ? '3W' : '2W';
+      const suffix = readiness.codecFamily === 'EQ' ? 'EQ' : (readiness.codecFamily === 'G2' ? 'G2' : '');
+      const reference = release?.prerequisiteRef || 'main';
+      const diagramName = suffix && portCount ? prefix + '-' + suffix + '-' + portCount + 'P.pdf' : '';
+      const diagramUrl = diagramName
+        ? 'https://raw.githubusercontent.com/DevicesCoe/DivisibleWorkspaceBlueprint/' + reference + '/wire-diagrams/' + diagramName
+        : '';
+      const diagramImage = wiringDiagramImages[diagramName];
+      const diagram = el('section', '', 'readiness-diagram');
+      diagram.setAttribute('aria-label', 'Room wiring diagram');
+      if (diagramUrl) {
+        const title = el('h3', (room.topology === 'three-way' ? 'Three room' : 'Two room') + ' · ' +
+          (readiness.codecFamily === 'EQ' ? 'Codec EQ' : 'Codec Pro G2') + ' · ' + portCount + ' port Catalyst');
+        const preview = el('img', '', 'readiness-diagram-preview');
+        preview.src = diagramImage;
+        preview.alt = 'Wiring diagram for ' + title.textContent;
+        preview.loading = 'lazy';
+        diagram.append(title, preview, link('Open or download the wiring diagram', diagramUrl));
+      } else {
+        diagram.append(
+          el('h3', 'No dedicated Codec Pro diagram is published'),
+          el('p', 'The repository publishes wiring diagrams for Codec EQ and Codec Pro G2. Follow the applicable installation guide for Codec Pro wiring.'),
+          link('Cloud and Hybrid installation guide', repository + '/blob/' + reference + '/CloudInstallationGuide.pdf'),
+          link('Premise installation guide', repository + '/blob/' + reference + '/PremiseInstallationGuide.pdf'),
+        );
+      }
+      panel.append(diagram);
+    } else if (readiness.codecFamily) {
+      panel.append(el('p', 'Select a Catalyst switch on Room Architecture to display the matching wiring diagram.', 'field-note'));
+    }
+
+    const checks = el('div', '', 'readiness-checks');
+    const checkbox = (id, statement, detail, current) => {
+      const field = input('checkbox');
+      field.id = 'readiness-' + id;
+      field.required = true;
+      field.checked = current;
+      field.addEventListener('change', () => {
+        readiness[id] = field.checked;
+        render();
+        document.getElementById('readiness-' + id)?.focus({ preventScroll: true });
+      });
+      const text = el('span', '', 'readiness-check-copy');
+      const strong = el('strong', statement);
+      strong.id = field.id + '-label';
+      const description = el('span', detail, 'detail');
+      description.id = field.id + '-detail';
+      text.append(strong, description);
+      field.setAttribute('aria-labelledby', strong.id);
+      field.setAttribute('aria-describedby', description.id);
+      const row = el('label', '', 'check-row readiness-check-row');
+      row.append(field, text);
+      checks.append(row);
+    };
+    checkbox('wiring', 'I confirm the room is installed and wired according to the applicable wiring reference above.',
+      'Check the Codecs, cameras, microphones, displays, and any selected Room Navigators.', readiness.wiring);
+    checkbox('usb', 'I confirm that I have a 4 GB USB stick available.',
+      'The switch preparation step uses a 4 GB FAT32 partition with the matching ciscortr.cfg at the root of the drive.', readiness.usb);
+    checkbox('switch', 'I confirm that the Catalyst switch is factory fresh and powered down.',
+      'The installer will guide you through preparing and powering on the switch later.', readiness.switch);
+    panel.append(el('h2', 'Confirm installation readiness'), checks);
   }
 
   async function verifySelected(signal) {
@@ -1076,6 +1195,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         return [
           ...(!release ? ['Select and verify a Blueprint release.'] : []),
           ...(!room.switchModel ? ['Select a Catalyst switch model.'] : []),
+        ];
+      case readinessStage:
+        return [
+          ...(!readiness.codecFamily ? ['Select the installed Codec family to show its wiring diagram.'] : []),
+          ...(!readiness.wiring ? ['Confirm that the room is installed and wired according to the selected diagram.'] : []),
+          ...(!readiness.usb ? ['Confirm that a 4 GB USB stick is available for switch preparation.'] : []),
+          ...(!readiness.switch ? ['Confirm that the Catalyst switch is factory fresh and powered down.'] : []),
         ];
       case webexSignInStage:
         return webexRequiredSteps();
@@ -2014,7 +2140,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }, { content: description, choices: [['add', 'Add Tags & Finish'], ['skip', 'Skip & Finish', false]] });
   }
 
-  const renderStage = [architecture, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
+  const renderStage = [architecture, readinessStageView, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
 
   function cloudIcon(className = 'workflow-cloud-icon') {
     const icon = svgNode('svg', { viewBox: '0 0 24 24', class: className });
@@ -2077,7 +2203,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   function renderRail(done) {
     const steps = el('ol', '', 'workflow-track');
     steps.append(railStep(homeStage, 'Home', done), railStep(architectureStage, stageNames[architectureStage], done),
-      railStep(choiceStage, 'Choose workflow', done));
+      railStep(readinessStage, stageNames[readinessStage], done), railStep(choiceStage, 'Choose workflow', done));
     if (mode) {
       steps.append(signInBranch(done));
       for (const index of sharedStages) steps.append(railStep(index, stageNames[index], done));
@@ -2147,6 +2273,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     active = true;
     stage = architectureStage;
     room = defaultRoom();
+    readiness = defaultReadiness();
     root.hidden = false;
     rail.hidden = false;
     actions.hidden = false;
@@ -2159,6 +2286,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     return [
       [homeStage, 'Home'],
       [architectureStage, stageNames[architectureStage]],
+      [readinessStage, stageNames[readinessStage]],
       [choiceStage, 'Choose workflow'],
       ...(pickedMode === 'cloud' ? [webexSignInStage, accountCheckStage].map((index) => [index, stageNames[index]]) : []),
       ...sharedStages.map((index) => [index, stageNames[index]]),

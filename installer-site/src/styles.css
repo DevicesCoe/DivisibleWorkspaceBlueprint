@@ -564,6 +564,35 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 .workflow-panel > button { justify-self: start; }
 .workflow-panel h2 { margin-top: 8px; }
 
+.readiness-panel { max-width: 980px; }
+.readiness-intro { color: var(--muted); line-height: 1.5; }
+.readiness-diagram {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--base-bg-default);
+}
+.readiness-diagram h3 { margin: 0; font-size: 16px; line-height: 1.4; }
+.readiness-diagram-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+}
+.readiness-checks { display: grid; gap: 10px; }
+.readiness-check-row {
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--base-bg-default);
+}
+.readiness-check-copy { display: grid; gap: 3px; }
+.readiness-check-copy strong { font-weight: 600; }
 html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
 
 .workflow-architecture-summary {
