@@ -314,16 +314,21 @@ function passwordControl({ newAccount = false } = {}) {
 }
 
 function credentialFields(container, labelText, defaultUsername = '', passwordOptions = {}) {
+  const group = el('fieldset', '', 'codec-settings');
+  group.append(el('legend', labelText));
+  container.append(group);
+  return credentialInputs(group, defaultUsername, passwordOptions);
+}
+
+function credentialInputs(container, defaultUsername = '', passwordOptions = {}) {
   const username = input('text', defaultUsername);
   username.maxLength = 127;
   username.autocomplete = 'username';
   if (passwordOptions.newAccount) username.placeholder = newAccountUsername + ' recommended';
   const { control, password } = passwordControl(passwordOptions);
-  const group = el('fieldset', '', 'codec-settings');
   const fields = el('div', '', 'configuration-fields');
   fields.append(label('Username', username, { required: true }), control);
-  group.append(el('legend', labelText), fields);
-  container.append(group);
+  container.append(fields);
   return () => {
     const result = { username: username.value.trim(), password: password.value };
     if (!passwordOptions.newAccount) password.value = '';
@@ -332,6 +337,24 @@ function credentialFields(container, labelText, defaultUsername = '', passwordOp
     }
     return result;
   };
+}
+
+function codecAccountCard(device, index, status) {
+  const card = el('section', '', 'local-account-card');
+  const header = el('div', '', 'local-account-card-header');
+  const title = el('div', '', 'local-account-device-title');
+  const heading = el('h3', device?.name || 'Selected Codec');
+  heading.id = 'local-account-codec-' + index;
+  const codecRole = el('p', role(index), 'local-account-role');
+  codecRole.id = heading.id + '-role';
+  card.setAttribute('aria-labelledby', codecRole.id + ' ' + heading.id);
+  title.append(codecRole, heading);
+  header.append(title);
+  if (status) header.append(status);
+  const details = [device?.product, device?.host, device?.serial].filter(Boolean);
+  card.append(header);
+  if (details.length) card.append(el('p', details.join(' · '), 'local-account-device-meta'));
+  return card;
 }
 
 export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesPreview, onExit }) {
@@ -1259,12 +1282,15 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         [role(i), targets[i]?.name, title].filter(Boolean).join(' · '), hints[i] || defaultUsername, passwordOptions));
     return () => {
       const captured = read.map((get) => get());
-      const credentials = mode === 'common' ? Array.from({ length: count() }, () => captured[0]) : captured;
-      if (credentials.some(({ username, password }) => !username || username.includes(':') || !password)) {
-        throw new Error('Enter a username without a colon and a password for every selected Codec.');
-      }
-      return credentials;
+      return validateCredentials(mode === 'common' ? Array.from({ length: count() }, () => captured[0]) : captured);
     };
+  }
+
+  function validateCredentials(credentials) {
+    if (credentials.some(({ username, password }) => !username || username.includes(':') || !password)) {
+      throw new Error('Enter a username without a colon and a password for every selected Codec.');
+    }
+    return credentials;
   }
 
   function takeCredentials(read, next) {
@@ -1313,16 +1339,10 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       accounts.forEach(({ ready, checked, accounts: users = [] }, i) => {
         const device = selected[i];
         const [action, guidance] = checked && !ready ? nextAccountAction(users) : ['', ''];
-        const card = el('section', '', 'local-account-card');
-        const header = el('div', '', 'local-account-card-header');
-        const title = el('div', '', 'local-account-device-title');
-        title.append(el('p', role(i), 'local-account-role'), el('h3', device?.name || 'Selected Codec'));
         const state = el('span', checked ? (ready ? 'Ready' : action) : 'Unavailable', 'local-account-state');
         state.dataset.state = checked ? (ready ? 'ready' : 'action-needed') : 'unavailable';
-        header.append(title, state);
-        const metadata = el('p', [device?.product, device?.host, device?.serial].filter(Boolean).join(' · '), 'local-account-device-meta');
-        const accountHeading = el('h4', 'Local accounts' + (checked ? ' · ' + users.length : ''));
-        card.append(header, metadata, accountHeading);
+        const card = codecAccountCard(device, i, state);
+        card.append(el('h4', 'Local accounts' + (checked ? ' · ' + users.length : '')));
         if (!checked) {
           card.append(el('p', 'Could not read the account list. Check xAPI access, then try again.', 'local-account-empty'));
         } else if (!users.length) {
@@ -1522,6 +1542,27 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   function localStage(panel) {
     panel.append(el('p', 'Connect to each Codec over the local network. Trust its HTTPS certificate in the Codec Web UI and allow browser local network access if prompted.'));
     const connected = sessions.length > 0;
+    if (mode === 'cloud' && cloudAccountChoice === 'existing' && accountSelectionConfirmed) {
+      const targets = cloudScope();
+      const cards = el('div', '', 'local-account-results existing-account-sign-in');
+      const read = targets.map((device, i) => {
+        const card = codecAccountCard(device, i);
+        const readCredentials = connected ? undefined : credentialInputs(card);
+        if (signInResults[i]) card.append(el('p', signInResults[i], 'local-account-message'));
+        cards.append(card);
+        return readCredentials;
+      });
+      panel.append(cards);
+      if (connected) {
+        panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));
+      } else {
+        panel.append(button('Connect and verify serial numbers', () => takeCredentials(
+          () => validateCredentials(read.map((get) => get())),
+          (credentials) => void run('Connecting to each selected Codec…', (signal) => connectScope(targets, credentials, signal)),
+        ), { primary: true }));
+      }
+      return;
+    }
     const targets = codecTargets(panel, connected);
     if (connected) {
       panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));

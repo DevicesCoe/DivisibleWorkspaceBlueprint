@@ -792,6 +792,9 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
   background: var(--surface);
 }
 
+.existing-account-sign-in { margin-top: 0; }
+.existing-account-sign-in .configuration-fields { grid-template-columns: minmax(0, 1fr); }
+
 .local-account-card-header {
   display: flex;
   align-items: flex-start;
