@@ -698,14 +698,19 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   }
 
   function devicePicker(panel) {
-    const available = inventory.devices.filter((device) => device.available)
-      .sort((left, right) => Number(right.selectable) - Number(left.selectable));
-    if (!available.length) {
-      panel.append(el('p', 'No online video devices have xAPI access, a management address, and a serial number.'));
+    const visible = inventory.devices.filter((device) => device.visible)
+      .sort((left, right) => Number(right.selectable) - Number(left.selectable) || Number(right.compatible) - Number(left.compatible));
+    if (!visible.length) {
+      panel.append(el('p', 'No video devices have xAPI access, a management address, and a serial number.'));
       return;
     }
 
     const search = input('search', query);
+    const searchField = el('div', '', 'device-search');
+    const searchHint = el('p', 'Search by name, model, IP address, serial number, or tag.', 'device-inventory-meta');
+    searchHint.id = 'device-search-hint';
+    search.setAttribute('aria-describedby', searchHint.id);
+    searchField.append(label('Search devices', search), searchHint);
     const requiredNodes = count() - 1;
     const picker = el('div', '', 'device-inventory');
     const columns = el('div', '', 'device-inventory-columns');
@@ -716,8 +721,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const rows = el('ul', '', 'device-inventory-rows');
     rows.setAttribute('aria-label', 'Video devices');
     const empty = el('p', 'No matching devices.', 'device-inventory-meta');
-    const tagActions = el('div', '', 'device-tag-actions');
-    picker.append(label('Search devices', search), columns, rows, empty, tagActions);
+    picker.append(searchField, columns, rows, empty);
     panel.append(picker);
 
     function showDevices(focusId, focusRole) {
@@ -730,7 +734,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       ];
       const cards = [];
       let nextFocus;
-      for (const device of available) {
+      for (const device of visible) {
         const slot = assignments.indexOf(device.id);
         const searchText = [device.name, device.product, device.serial, device.ip, ...device.tags].join(' ').toLowerCase();
         if (slot === -1 && !searchText.includes(term)) continue;
@@ -738,15 +742,14 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         const row = el('li', '', 'device-inventory-row');
         const details = el('div', '', 'device-inventory-details');
         const title = el('div', '', 'device-inventory-title');
-        const hasIssues = device.status.toLowerCase().includes('issues');
-        const status = el('span', hasIssues ? 'Online with issues' : 'Online', 'device-inventory-status');
-        status.dataset.issues = String(hasIssues);
+        const status = el('span', device.status, 'device-inventory-status');
+        status.dataset.issues = String(device.status === 'Online with issues');
         title.append(el('strong', device.name), status);
         details.append(title, el('p', [device.product, device.serial, device.ip].filter(Boolean).join(' · '), 'device-inventory-meta'));
         if (device.tags.length) details.append(el('p', device.tags.join(' · '), 'device-inventory-meta'));
-        if (!device.selectable) details.append(el('p', 'Not compatible with Divisible Workspace Blueprint', 'device-inventory-meta'));
+        if (!device.compatible) details.append(el('p', 'Not compatible with Divisible Workspace Blueprint', 'device-inventory-meta'));
         row.append(details);
-        row.dataset.compatible = String(device.selectable);
+        row.dataset.selectable = String(device.selectable);
 
         const duplicate = selected.some((other) => other && (other.serial === device.serial || other.host === device.host));
         for (const { name, asPrimary, full } of roles) {
@@ -800,26 +803,39 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       const [primary, ...nodes] = assignments;
       primaryCount.textContent = 'Primary ' + Number(Boolean(primary)) + ' of 1';
       nodeCount.textContent = (requiredNodes === 1 ? 'Node ' : 'Nodes ') + nodes.length + ' of ' + requiredNodes;
-      tagActions.replaceChildren();
-      cloudScope().forEach((device) => {
-        if (!device) return;
-        const missing = missingBlueprintTags(device);
-        if (!missing.length) return;
-        const message = el('p', device.name + ' is missing ' + missing.join(' and ') + '. ');
-        message.append(button('Add DWS tags', () => void run('Adding DWS tags…', async (signal) => {
-          const updated = await api.addBlueprintTags(device, signal);
-          signal.throwIfAborted();
-          inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
-          if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) clearScope();
-          notice = 'DWS tags verified in Collaboration Control Hub.';
-        }), { disabled: pagesPreview }));
-        tagActions.append(message);
-      });
     }
 
     search.addEventListener('input', () => { query = search.value; showDevices(); });
     showDevices();
     showSelection();
+  }
+
+  async function tagScopeAndContinue() {
+    if (pagesPreview || stage !== webexSignInStage || !completeScope()) return;
+    const selected = cloudScope();
+    let verified = false;
+    await run('Adding DWS tags to the selected devices…', async (signal) => {
+      const errors = [];
+      let selectionChanged = false;
+      for (const device of selected) {
+        try {
+          const updated = await api.addBlueprintTags(device, signal);
+          signal.throwIfAborted();
+          inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
+          if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) {
+            selectionChanged = true;
+            errors.push(device.name + ' changed. Select the devices again.');
+          }
+        } catch (error) {
+          signal.throwIfAborted();
+          errors.push(device.name + ' · ' + (error instanceof Error ? error.message : 'Could not verify DWS tags.'));
+        }
+      }
+      if (selectionChanged) clearScope();
+      if (errors.length) throw new Error('DWS tagging did not complete. ' + errors.join(' '));
+      verified = true;
+    });
+    if (verified) advance();
   }
 
   function credentialsFor(panel, title, hints = []) {
@@ -1477,7 +1493,17 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }
     const next = nextStage();
     if (next !== undefined) {
-      actions.append(button('Continue', advance, { primary: true, disabled: !canVisit(next, done) }));
+      const disabled = !canVisit(next, done);
+      const continueButton = button('Continue', advance, { primary: true, disabled });
+      if (stage === webexSignInStage && inventory && !pagesPreview) {
+        const nextActions = el('div', '', 'workflow-next-actions');
+        nextActions.append(button('Add DWS Tags & Continue', () => void tagScopeAndContinue(), {
+          disabled: disabled || !cloudScope().some((device) => device && missingBlueprintTags(device).length),
+        }), continueButton);
+        actions.append(nextActions);
+      } else {
+        actions.append(continueButton);
+      }
     } else if (done[stage]) {
       actions.append(button('Finish and return Home', () => {
         end();
@@ -1528,5 +1554,39 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     else if (!release && releaseTag) verifyArchitectureRelease();
   }
 
-  return { start, end, active: () => active };
+  function developerPages(pickedMode = 'local') {
+    return [
+      [homeStage, 'Home'],
+      [architectureStage, stageNames[architectureStage]],
+      [choiceStage, 'Choose workflow'],
+      ...(pickedMode === 'cloud' ? [webexSignInStage, accountCheckStage].map((index) => [index, stageNames[index]]) : []),
+      ...sharedStages.map((index) => [index, stageNames[index]]),
+    ];
+  }
+
+  function previewStage(index, pickedMode = 'local') {
+    if (!Number.isInteger(index) || !developerPages(pickedMode).some(([page]) => page === index)) return false;
+    if (index === homeStage) {
+      end({ keepWebex: true });
+      onExit();
+      return true;
+    }
+
+    const started = !active;
+    if (started) start();
+    else if (busy || sessions.length) return false;
+
+    const pickedRoute = index === architectureStage || index === choiceStage
+      ? undefined
+      : (index === webexSignInStage || index === accountCheckStage ? 'cloud' : pickedMode);
+    resetRoute({ keepWebex: true });
+    room = defaultRoom();
+    mode = pickedRoute;
+    if (mode) room.registration = mode === 'cloud' ? 'cloud' : 'premise';
+    stage = index;
+    render(true);
+    return true;
+  }
+
+  return { start, end, active: () => active, currentStage: () => stage, developerPages, previewStage };
 }

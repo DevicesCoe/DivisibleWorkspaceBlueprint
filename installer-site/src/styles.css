@@ -500,6 +500,14 @@ html:has(.workflow-actions:not([hidden])) { scroll-padding-bottom: 130px; }
   background: var(--base-bg-default);
 }
 
+.workflow-next-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
 button.restart-button { border-color: var(--restart-color); color: var(--restart-color); }
 button.restart-button:not(:disabled):hover { background: var(--restart-hover); }
 button.restart-confirm { border-color: var(--restart-color); background: var(--restart-color); color: white; }
@@ -574,6 +582,7 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 .webex-account-actions { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
 
 .device-inventory { display: grid; min-width: 0; gap: 10px; }
+.device-search { display: grid; gap: 5px; }
 
 .device-inventory-columns, .device-inventory-row {
   display: grid;
@@ -616,8 +625,8 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
   background: #f3fbf6;
 }
 
-.device-inventory-row[data-compatible="false"] { background: var(--control-bg-disabled); color: var(--muted); }
-.device-inventory-row[data-compatible="false"] .device-inventory-status {
+.device-inventory-row[data-selectable="false"] { background: var(--control-bg-disabled); color: var(--muted); }
+.device-inventory-row[data-selectable="false"] .device-inventory-status {
   background: var(--base-bg-medium-default);
   color: var(--muted);
 }
@@ -645,8 +654,6 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 }
 .device-role-toggle[aria-pressed="true"]::before { content: '✓ '; }
 .device-role-toggle[aria-pressed="true"]:not(:disabled):hover { background: #d3ecde; }
-.device-tag-actions { display: grid; gap: 8px; }
-.device-tag-actions:empty { display: none; }
 
 @media (max-width: 490px) {
   .device-inventory-columns, .device-inventory-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }

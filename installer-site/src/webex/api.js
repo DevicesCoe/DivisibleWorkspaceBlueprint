@@ -9,7 +9,7 @@ function deviceRecord(record) {
   const id = text(record?.id);
   if (!id) return null;
   const serial = normalizeSerial(text(record.serial));
-  const status = text(record.connectionStatus) || 'Unknown';
+  const connection = text(record.connectionStatus).toLowerCase().replace(/[-_\s]+/g, '');
   const permissions = texts(record.permissions);
   const ip = text(record.ip);
   let host;
@@ -20,11 +20,13 @@ function deviceRecord(record) {
   const compatible = supportedCodecModels.includes(codecModel(product));
   const tags = texts(record.tags);
   const xapi = permissions.some((permission) => ['xapi', 'xapi:all'].includes(permission.toLowerCase()));
-  const connection = status.toLowerCase().replace(/[-_\s]+/g, '');
-  const online = ['connected', 'connectedwithissues', 'issues', 'online', 'onlinewithissues'].includes(connection);
+  const hasIssues = ['connectedwithissues', 'issues', 'onlinewithissues'].includes(connection);
+  const online = hasIssues || ['connected', 'online'].includes(connection);
+  const offline = connection.startsWith('offline') || connection === 'disconnected';
+  const status = hasIssues ? 'Online with issues' : online ? 'Online' : offline ? 'Offline' : 'Status unknown';
   const video = type === 'roomdesk' || (!type && compatible);
-  const available = Boolean(video && online && xapi && host && serial);
-  return { id, serial, status, ip, host, name, product, tags, available, selectable: available && compatible };
+  const visible = Boolean(video && xapi && host && serial);
+  return { id, serial, status, ip, host, name, product, tags, visible, compatible, selectable: visible && online && compatible };
 }
 
 function nextPage(link, current) {
@@ -123,9 +125,7 @@ export function createWebexApi(session, { local = false } = {}) {
 
   async function addBlueprintTags(device, signal) {
     const current = await deviceDetails(device.id, signal);
-    if (!current.selectable || current.serial !== device.serial || current.host !== device.host) {
-      throw new Error('The selected device changed. Refresh Devices and check it again.');
-    }
+    if (!current.selectable || current.serial !== device.serial || current.host !== device.host) return current;
     const path = 'devices/' + encodeURIComponent(device.id);
     const missing = missingBlueprintTags(current);
     if (!missing.length) return current;
