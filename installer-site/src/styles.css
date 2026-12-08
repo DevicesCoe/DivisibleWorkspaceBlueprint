@@ -564,6 +564,53 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 .workflow-panel > button { justify-self: start; }
 .workflow-panel h2 { margin-top: 8px; }
 
+.required-marker, .required-field-error, .required-role-missing { color: var(--negative-text-active); }
+.required-marker { font-weight: 700; }
+.required-fields-note { color: var(--muted); font-size: 13px; }
+
+.step-requirements {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--negative-border-medium-default);
+  border-inline-start: 4px solid var(--negative-text-active);
+  border-radius: 8px;
+  background: var(--negative-bg-medium-default);
+  scroll-margin-top: 16px;
+}
+
+.step-requirements h2 { margin: 0; font-size: 16px; }
+.step-requirements li + li { margin-top: 4px; }
+.workflow-panel :is(input:not([type="checkbox"], [type="radio"]), select)[aria-invalid="true"] {
+  border-color: var(--negative-text-active);
+}
+.workflow-panel .architecture-group:has([aria-invalid="true"]) legend,
+.workflow-panel label:has(input[type="checkbox"][aria-invalid="true"]) > span {
+  color: var(--negative-text-active);
+}
+
+.webex-readiness {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--warning-border-default);
+  border-inline-start-width: 4px;
+  border-radius: 8px;
+  background: var(--warning-bg-medium-default);
+}
+
+.webex-readiness-confirmation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border-top: 1px solid #cc86046b;
+  cursor: pointer;
+}
+
+.webex-readiness-confirmation input { margin: 0; }
+.required-field-error { font-size: 13px; }
+
 .webex-account-card {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

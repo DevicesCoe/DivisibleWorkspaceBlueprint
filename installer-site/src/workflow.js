@@ -22,9 +22,11 @@ const architectureStage = 0;
 const webexSignInStage = 1;
 const accountCheckStage = 2;
 const localSignInStage = 3;
+const componentConfirmationStage = 4;
 const validationStage = 5;
+const switchConfigurationStage = 6;
 const deploymentIndex = 7;
-const sharedStages = [localSignInStage, 4, validationStage, 6, deploymentIndex];
+const sharedStages = [localSignInStage, componentConfirmationStage, validationStage, switchConfigurationStage, deploymentIndex];
 const stageNames = [
   'Room Architecture', 'Webex Sign-In', 'Local administrator accounts', 'Local Sign-In',
   'Component Confirmation', 'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
@@ -40,9 +42,20 @@ const el = (tag, text, className) => {
   return node;
 };
 
-function label(text, field) {
+function markRequired(caption) {
+  const marker = el('span', ' *', 'required-marker');
+  marker.setAttribute('aria-hidden', 'true');
+  caption.append(marker);
+}
+
+function label(text, field, { required = false } = {}) {
   const node = el('label');
-  node.append(el('span', text), field);
+  const caption = el('span', text);
+  if (required) {
+    field.required = true;
+    markRequired(caption);
+  }
+  node.append(caption, field);
   return node;
 }
 
@@ -108,13 +121,16 @@ function platformLogo(source) {
 function optionGroup(title, name, options, selected, { cards = false, onChange } = {}) {
   const group = el('fieldset', '', 'architecture-group');
   const choices = el('div', '', cards ? 'architecture-cards' : 'architecture-segments');
-  group.append(el('legend', title), choices);
+  const legend = el('legend', title);
+  markRequired(legend);
+  group.append(legend, choices);
   for (const { value, name: optionName, badge, description, visual, disabled = false } of options) {
     const radio = input('radio', value);
     radio.name = name;
     radio.id = name + '-' + value;
     radio.checked = selected === value;
     radio.disabled = disabled;
+    radio.required = !disabled;
     radio.className = 'sr-only';
     if (onChange) radio.addEventListener('change', () => { if (radio.checked) onChange(value); });
     const option = el('label', '', 'architecture-option');
@@ -158,7 +174,7 @@ function credentialFields(container, labelText, defaultUsername = '') {
   username.maxLength = 127;
   const group = el('fieldset', '', 'codec-settings');
   const fields = el('div', '', 'configuration-fields');
-  fields.append(label('Username', username), label('Password', password));
+  fields.append(label('Username', username, { required: true }), label('Password', password, { required: true }));
   group.append(el('legend', labelText), fields);
   container.append(group);
   return () => {
@@ -186,6 +202,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let localScope = [];
   let query = '';
   let assignments = [];
+  let webexDevicesReady = false;
+  let showRequirements = false;
   let accounts;
   let accountMode = 'common';
   let usernames = [];
@@ -287,6 +305,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
   function clearScope() {
     assignments = [];
+    webexDevicesReady = false;
     localScope = [];
     localDraft = [];
     resetEvidence();
@@ -304,6 +323,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     clearWebexProfile();
     inventory = undefined;
     query = '';
+    showRequirements = false;
     mode = undefined;
     notice = '';
     failed = false;
@@ -362,6 +382,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   function showStage(index) {
     notice = '';
     failed = false;
+    showRequirements = false;
     stage = index;
     window.scrollTo(0, 0);
     render(true);
@@ -375,7 +396,17 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   function advance() {
     if (busy || !active) return;
     const next = nextStage();
-    if (next !== undefined && canVisit(next, completion())) showStage(next);
+    if (next === undefined) return;
+    if (canVisit(next, completion())) {
+      showStage(next);
+    } else {
+      showRequirements = true;
+      const summary = root.querySelector('#required-steps');
+      if (summary) {
+        updateRequirements(summary);
+        summary.focus();
+      }
+    }
   }
 
   function restartInstallation() {
@@ -401,7 +432,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const cloud = mode === 'cloud';
     return [
       Boolean(release && room.switchModel),
-      cloud && Boolean(webex.accessToken() && completeScope()),
+      cloud && Boolean(webex.accessToken() && webexDevicesReady && completeScope()),
       cloud && Boolean(accounts?.length === count() && accounts.every(({ ready }) => ready)),
       Boolean(sessions.length === count() && sessions.every(Boolean)),
       devices().length === count() && devices().every(({ model }) => supportedCodecModels.includes(model)) &&
@@ -725,7 +756,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     });
   }
 
-  function webexStage(panel) {
+  function webexStage(panel, requirements) {
     if (!webex.accessToken()) {
       panel.append(el('p', 'Sign in to discover the Codecs in Collaboration Control Hub.'));
       panel.append(button('Sign in to Collaboration Control Hub', () => beginWebexSignIn(), { primary: true, disabled: !webex.configured }));
@@ -737,9 +768,28 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       return;
     }
     webexAccountCard(panel);
+    const readiness = el('div', '', 'webex-readiness');
     const note = el('p', 'Make sure your device is registered and online before proceeding. ');
-    note.append(link('Collaboration Control Hub', 'https://admin.webex.com'));
-    panel.append(note, button(inventory ? 'Refresh Devices' : 'Fetch Devices', () => void run('Reading devices…', async (signal) => {
+    note.append(link('Collaboration Control Hub', 'https://admin.webex.com/'));
+    const ready = input('checkbox');
+    ready.id = 'webex-devices-ready';
+    ready.required = true;
+    ready.checked = webexDevicesReady;
+    const confirmation = el('label', '', 'webex-readiness-confirmation');
+    const caption = el('span', 'All devices are registered and ready');
+    markRequired(caption);
+    confirmation.append(ready, caption);
+    const error = el('p', 'Required before selecting devices.', 'required-field-error');
+    error.id = 'webex-readiness-error';
+    error.hidden = true;
+    readiness.append(el('strong', 'Device readiness'), note, confirmation, error);
+    ready.setAttribute('aria-describedby', error.id);
+    ready.addEventListener('change', () => {
+      webexDevicesReady = ready.checked;
+      render();
+      root.querySelector('#webex-devices-ready')?.focus({ preventScroll: true });
+    });
+    panel.append(readiness, button(inventory ? 'Refresh Devices' : 'Fetch Devices', () => void run('Reading devices…', async (signal) => {
       const next = await api.inventory(signal);
       signal.throwIfAborted();
       const changed = scope().some((old, i) => {
@@ -751,10 +801,107 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       if (changed) clearScope();
       notice = inventory.partial;
     })));
-    if (inventory) devicePicker(panel);
+    if (inventory) devicePicker(panel, requirements);
   }
 
-  function devicePicker(panel) {
+  function webexRequiredSteps() {
+    const steps = [];
+    if (!webex.accessToken()) {
+      return [webex.configured ? 'Sign in to Collaboration Control Hub.'
+        : 'Start over and choose Local Workflow. Webex Sign-In is unavailable at this address.'];
+    }
+    if (!webexDevicesReady) steps.push('Check “All devices are registered and ready”.');
+    if (!inventory) return [...steps, 'Fetch the device inventory.'];
+    const [primary, ...nodes] = cloudScope();
+    const selectedNodes = nodes.filter((device) => device?.selectable).length;
+    const missingNodes = count() - 1 - selectedNodes;
+    if (!primary?.selectable) steps.push('Select a Primary Codec.');
+    if (missingNodes > 0) {
+      steps.push('Select ' + missingNodes + (selectedNodes ? ' more' : '') + ' Node Codec' + (missingNodes === 1 ? '.' : 's.'));
+    }
+    if (inventory.devices.filter(({ selectable }) => selectable).length < count()) {
+      steps.push('There are too few selectable Codecs for this room. Check their online status and xAPI access, then refresh the inventory.');
+    }
+    if (!steps.length && !completeScope()) steps.push('Select a different Codec for each role.');
+    return steps;
+  }
+
+  function requiredSteps(panel) {
+    switch (stage) {
+      case architectureStage:
+        return [
+          ...(!release ? ['Select and verify a Blueprint release.'] : []),
+          ...(!room.switchModel ? ['Select a Catalyst switch model.'] : []),
+        ];
+      case webexSignInStage:
+        return webexRequiredSteps();
+      case accountCheckStage: {
+        if (!accounts) return ['Check local administrators on the selected Codecs.'];
+        const missing = scope().flatMap((_, i) => accounts[i]?.ready ? [] : [role(i)]);
+        return missing.length ? ['Verify an active local administrator for ' + missing.join(', ') + '.'] : [];
+      }
+      case localSignInStage:
+        return sessions.length === count() && sessions.every(Boolean) ? [] : [
+          ...([...panel.querySelectorAll('input:required')].some((field) => field.validity.valueMissing)
+            ? ['Complete the marked Codec details and administrator credentials.'] : []),
+          'Connect and verify the serial number and administrator access for each Codec.',
+        ];
+      case componentConfirmationStage:
+        return [
+          ...scope().flatMap((_, i) => supportedCodecModels.includes(modelChoices[i]) ? [] : ['Select the observed model for ' + role(i) + '.']),
+          ...(!confirmations.wiring ? ['Confirm that you inspected the wiring and connected the required hardware.'] : []),
+          ...(!confirmations.usb ? ['Confirm that you prepared the USB drive with the matching ciscortr.cfg.'] : []),
+          ...(room.schedulerPanels && !confirmations.navigator ? ['Confirm that you installed and connected the Booking Navigators.'] : []),
+        ];
+      case validationStage: {
+        if (!validations) return ['Read Codec settings on every Codec.'];
+        const pending = validations.flatMap((check, i) => codecReady(check) ? [] : [role(i)]);
+        return pending.length ? ['Resolve the validation issues for ' + pending.join(', ') + ' and read the Codec settings again.'] : [];
+      }
+      case switchConfigurationStage:
+        return [
+          ...(!usbInstalled ? ['Confirm that you installed the matching configuration from USB.'] : []),
+          ...(switchResult?.state !== 'verified' ? ['Read Catalyst through the Primary Codec and verify the running configuration.'] : []),
+          ...(!switchSaved && switchResult?.state === 'verified' ? [canWrite()
+            ? 'Review and save the Catalyst startup configuration.'
+            : 'Saving the Catalyst startup configuration requires a build that enables installation writes.'] : []),
+        ];
+      default:
+        return [];
+    }
+  }
+
+  function updateRequirements(summary) {
+    const panel = summary.parentElement;
+    const steps = showRequirements ? requiredSteps(panel) : [];
+    if (showRequirements && !steps.length && nextStage() !== undefined) {
+      const done = completion();
+      const path = route();
+      const missing = path.slice(1, path.indexOf(nextStage())).find((index) =>
+        index === choiceStage ? !mode : !done[index]);
+      if (missing !== undefined) {
+        steps.push('Complete ' + (missing === choiceStage ? 'workflow selection' : stageNames[missing]) + ' before continuing.');
+      }
+    }
+    summary.hidden = !steps.length;
+    if (steps.length) {
+      const title = el('h2', 'Complete these required steps');
+      title.id = 'required-steps-title';
+      summary.replaceChildren(title, list(steps));
+    }
+    for (const field of panel.querySelectorAll(':required')) {
+      const invalid = showRequirements && !field.disabled && field.validity.valueMissing && !field.closest('details:not([open])');
+      if (invalid) field.setAttribute('aria-invalid', 'true');
+      else field.removeAttribute('aria-invalid');
+    }
+    const readinessError = panel.querySelector('#webex-readiness-error');
+    if (readinessError) readinessError.hidden = !showRequirements || webexDevicesReady;
+    for (const roleHeader of panel.querySelectorAll('[data-missing-role]')) {
+      roleHeader.classList.toggle('required-role-missing', showRequirements && roleHeader.dataset.missingRole === 'true');
+    }
+  }
+
+  function devicePicker(panel, requirements) {
     const visible = inventory.devices.filter((device) => device.visible)
       .sort((left, right) => Number(right.selectable) - Number(left.selectable) || Number(right.compatible) - Number(left.compatible));
     if (!visible.length) {
@@ -773,6 +920,12 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const columns = el('div', '', 'device-inventory-columns');
     const primaryCount = el('span');
     const nodeCount = el('span');
+    const primaryLabel = el('span');
+    const nodeLabel = el('span');
+    primaryCount.append(primaryLabel);
+    nodeCount.append(nodeLabel);
+    markRequired(primaryCount);
+    markRequired(nodeCount);
     columns.setAttribute('aria-live', 'polite');
     const deviceCount = el('span', '', 'device-inventory-count');
     columns.append(deviceCount, primaryCount, nodeCount);
@@ -820,6 +973,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
           const text = pressed && !asPrimary ? role(slot) : name;
           const toggle = button(text, () => {
             function assign(index) {
+              if (!webexDevicesReady) return;
               const next = [primary, ...nodes];
               if (pressed && index > 0) next.splice(index, 1);
               else next[index] = pressed ? undefined : device.id;
@@ -850,7 +1004,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
                 choices: [['confirm', 'Replace Node 1']],
               });
             }
-          }, { disabled: !device.selectable || (!pressed && duplicate) });
+          }, { disabled: !webexDevicesReady || !device.selectable || (!pressed && duplicate) });
           toggle.className = 'device-role-toggle';
           toggle.setAttribute('aria-pressed', String(pressed));
           toggle.setAttribute('aria-label', text + ' role for ' + device.name);
@@ -872,8 +1026,11 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
     function showSelection() {
       const [primary, ...nodes] = assignments;
-      primaryCount.textContent = 'Primary ' + Number(Boolean(primary)) + ' of 1';
-      nodeCount.textContent = (requiredNodes === 1 ? 'Node ' : 'Nodes ') + nodes.length + ' of ' + requiredNodes;
+      primaryLabel.textContent = 'Primary ' + Number(Boolean(primary)) + ' of 1';
+      nodeLabel.textContent = (requiredNodes === 1 ? 'Node ' : 'Nodes ') + nodes.length + ' of ' + requiredNodes;
+      primaryCount.dataset.missingRole = String(!primary);
+      nodeCount.dataset.missingRole = String(nodes.length < requiredNodes);
+      updateRequirements(requirements);
     }
 
     search.addEventListener('input', () => { query = search.value; showDevices(); });
@@ -980,8 +1137,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       const group = el('fieldset', '', 'codec-settings');
       const title = [role(i), cloud ? target?.name : ''].filter(Boolean).join(' · ');
       const inputs = el('div', '', 'configuration-fields');
-      inputs.append(label(role(i) + ' hostname or IP address', host),
-        label(role(i) + ' expected serial number', serial));
+      inputs.append(label(role(i) + ' hostname or IP address', host, { required: !host.readOnly }),
+        label(role(i) + ' expected serial number', serial, { required: !serial.readOnly }));
       group.append(el('legend', title), inputs);
       if (signInResults[i]) group.append(el('p', signInResults[i], 'field-note'));
       panel.append(group);
@@ -1093,7 +1250,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         clearSwitch();
         render();
       });
-      fields.append(label(role(i) + ' · ' + device.name, model));
+      fields.append(label(role(i) + ' · ' + device.name, model, { required: true }));
     });
     panel.append(fields);
     const checks = [
@@ -1110,7 +1267,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         clearSwitch();
         render();
       });
-      const row = label(text, check);
+      const row = label(text, check, { required: true });
       row.className = 'scheduler-toggle';
       panel.append(row);
     }
@@ -1176,7 +1333,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       usbInstalled = check.checked;
       render();
     });
-    const row = label('I installed the matching configuration from USB.', check);
+    const row = label('I installed the matching configuration from USB.', check, { required: true });
     row.className = 'scheduler-toggle';
     panel.append(row);
     const read = credentialFields(panel, 'Catalyst RESTCONF credentials');
@@ -1231,7 +1388,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const pin = input('password');
     pin.inputMode = 'numeric';
     pin.maxLength = 12;
-    fields.append(label('Presenter microphone', mic), label('Camera automation', automation), label('Advanced Settings PIN', pin));
+    fields.append(label('Presenter microphone', mic, { required: true }),
+      label('Camera automation', automation, { required: true }), label('Advanced Settings PIN', pin, { required: true }));
     form.append(fields);
     const audio = label('Enable microphone ducking', ducking);
     audio.className = 'scheduler-toggle';
@@ -1242,7 +1400,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       const displays = select([['1', 'One display'], ['2', 'Two displays']], '1');
       const presenter = select(['None', 'IP', 'HDMI'], 'None');
       const nodeFields = el('div', '', 'configuration-fields');
-      nodeFields.append(label('Room alias', roomAlias), label('Displays', displays), label('Presenter PTZ connection', presenter));
+      nodeFields.append(label('Room alias', roomAlias, { required: true }),
+        label('Displays', displays, { required: true }), label('Presenter PTZ connection', presenter));
       group.append(el('legend', role(index + 1)), nodeFields);
       form.append(group);
       return () => ({ ...node, alias: roomAlias.value.trim(), displays: displays.value, presenter: presenter.value });
@@ -1583,8 +1742,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }
     const next = nextStage();
     if (next !== undefined) {
-      const disabled = !canVisit(next, done);
-      actions.append(button('Continue', advance, { primary: true, disabled }));
+      actions.append(button('Continue', advance, { primary: true }));
     } else if (done[stage]) {
       actions.append(button('Finish and return Home', finishDeployment, { primary: true }));
     }
@@ -1609,7 +1767,17 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }
 
     const panel = el('div', '', 'panel workflow-panel');
-    renderStage[stage](panel);
+    const requirements = el('section', '', 'step-requirements');
+    requirements.id = 'required-steps';
+    requirements.tabIndex = -1;
+    requirements.setAttribute('aria-labelledby', 'required-steps-title');
+    panel.append(requirements);
+    renderStage[stage](panel, requirements);
+    if (panel.querySelector('.required-marker')) {
+      requirements.after(el('p', 'Fields marked * are required.', 'required-fields-note'));
+    }
+    updateRequirements(requirements);
+    panel.addEventListener('input', () => { if (showRequirements) updateRequirements(requirements); });
     const message = el('p', notice, 'status');
     message.hidden = !notice;
     message.setAttribute('role', 'status');
