@@ -1,9 +1,19 @@
 import { codecModel, normalizeHost, normalizeSerial, supportedCodecModels } from '../device.js';
-import { blueprintVersionTag, isBlueprintVersionTag, missingBlueprintTags, versionTagPatch } from './tags.js';
+import { blueprintVersionTag, deploymentTagPatch, isBlueprintVersionTag } from './tags.js';
 
 const base = new URL('https://webexapis.com/v1/');
 const text = (value) => typeof value === 'string' ? value.trim() : '';
 const texts = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [];
+
+function avatarUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+        /^(?:avatar|avatar-prod-[a-z0-9-]+)\.webexcontent\.com$/i.test(url.hostname)) return url.href;
+  } catch {
+    // A Webex account can omit the avatar.
+  }
+}
 
 function deviceRecord(record) {
   const id = text(record?.id);
@@ -113,7 +123,10 @@ export function createWebexApi(session, { local = false } = {}) {
         signal.throwIfAborted();
       }
     }
-    return { name: text(person?.displayName), email: texts(person?.emails).map(text).find(Boolean), orgId, organization };
+    return {
+      name: text(person?.displayName), email: texts(person?.emails).map(text).find(Boolean), orgId, organization,
+      avatar: avatarUrl(person?.avatar),
+    };
   }
 
   async function deviceDetails(id, signal) {
@@ -127,21 +140,14 @@ export function createWebexApi(session, { local = false } = {}) {
     const current = await deviceDetails(device.id, signal);
     if (!current.selectable || current.serial !== device.serial || current.host !== device.host) return current;
     const path = 'devices/' + encodeURIComponent(device.id);
-    const versionTag = releaseTag === undefined ? undefined : blueprintVersionTag(releaseTag);
-    let patch;
-    if (versionTag) {
-      patch = versionTagPatch(current.tags, versionTag);
-      if (patch && local) patch = { op: 'replace', path: 'dws_version', value: [versionTag] };
-    } else {
-      const missing = missingBlueprintTags(current);
-      if (missing.length) patch = { op: 'add', path: 'tags', value: missing };
-    }
+    const versionTag = blueprintVersionTag(releaseTag);
+    const patch = deploymentTagPatch(current.tags, versionTag);
     if (!patch) return current;
-    await request(path, { method: 'PATCH', signal, body: [patch] });
+    const body = [local ? { op: 'replace', path: 'dws_version', value: [versionTag] } : patch];
+    await request(path, { method: 'PATCH', signal, body });
     const updated = await deviceDetails(device.id, signal);
-    const retained = versionTag ? current.tags.filter((tag) => !isBlueprintVersionTag(tag)) : current.tags;
-    const verified = versionTag ? !versionTagPatch(updated.tags, versionTag) : !missingBlueprintTags(updated).length;
-    if (!verified || !retained.every((tag) => updated.tags.includes(tag))) {
+    const retained = current.tags.filter((tag) => !isBlueprintVersionTag(tag));
+    if (deploymentTagPatch(updated.tags, versionTag) || !retained.every((tag) => updated.tags.includes(tag))) {
       throw new Error('Webex did not confirm that the DWS tags were added and existing tags were retained.');
     }
     return updated;

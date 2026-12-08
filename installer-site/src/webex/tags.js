@@ -16,9 +16,12 @@ export function isBlueprintVersionTag(tag) {
   return typeof tag === 'string' && /^dws_version:[ \t]*v?\d+\.\d+\.\d+$/i.test(tag.trim());
 }
 
-export function versionTagPatch(tags, versionTag) {
+export function deploymentTagPatch(tags, versionTag) {
+  const missing = missingBlueprintTags({ tags });
   const previous = tags.filter(isBlueprintVersionTag);
-  if (previous.length === 1 && previous[0] === versionTag) return undefined;
-  if (!previous.length) return { op: 'add', path: 'tags', value: [versionTag] };
-  return { op: 'replace', path: 'tags', value: [...tags.filter((tag) => !isBlueprintVersionTag(tag)), versionTag] };
+  if (previous.length && (previous.length !== 1 || previous[0] !== versionTag)) {
+    return { op: 'replace', path: 'tags', value: [...tags.filter((tag) => !isBlueprintVersionTag(tag)), ...missing, versionTag] };
+  }
+  const additions = previous.length ? missing : [...missing, versionTag];
+  if (additions.length) return { op: 'add', path: 'tags', value: additions };
 }

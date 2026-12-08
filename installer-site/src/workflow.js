@@ -13,7 +13,7 @@ import { fetchCatalog, verifyRelease } from './releases.js';
 import { inspectAccounts, provisionAccounts } from './webex/accounts.js';
 import { createWebexApi } from './webex/api.js';
 import { createWebexSession } from './webex/oauth.js';
-import { blueprintTags, blueprintVersionTag, missingBlueprintTags } from './webex/tags.js';
+import { blueprintTags, blueprintVersionTag } from './webex/tags.js';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const homeStage = -2;
@@ -186,7 +186,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let localScope = [];
   let query = '';
   let assignments = [];
-  let skipDwsTags = false;
   let accounts;
   let accountMode = 'common';
   let usernames = [];
@@ -205,7 +204,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let installed = false;
   let testStep = -1;
   let results = [];
-  let versionTagRecorded = false;
 
   const useLocalWebex = import.meta.env.BLUEPRINT_LOCAL_WEBEX && location.origin === 'http://localhost:5180';
   const webex = createWebexSession(import.meta.env.VITE_WEBEX_CLIENT_ID, (reason) => {
@@ -213,6 +211,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const testWasRunning = stage === deploymentIndex && testStep >= 0 && testStep < roomStateScenarios(count() === 3).length;
     busy?.abort();
     busy = undefined;
+    if (stage === deploymentIndex && deploymentVerified()) {
+      clearWebexProfile();
+      notice = reason + ' Deployment is verified. Finish without applying DWS tags.';
+      failed = true;
+      render();
+      return;
+    }
     clearScope();
     clearWebexProfile();
     inventory = undefined;
@@ -232,7 +237,9 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   ];
   const devices = () => scope().map((device, i) => ({ ...device, model: modelChoices[i] }));
   const canWrite = () => !pagesPreview && catalog?.fixture === false;
-  const trackDwsVersion = () => mode === 'cloud' && !skipDwsTags && canWrite();
+  const canTagDwsDevices = () => mode === 'cloud' && canWrite() && Boolean(webex.accessToken());
+  const deploymentVerified = () => installed &&
+    testStep >= roomStateScenarios(count() === 3).length && results.every(({ good }) => good);
   const completeScope = () => {
     const selected = cloudScope();
     return selected.length === count() && selected.every((device) => device?.selectable) &&
@@ -245,7 +252,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     progress = [];
     testStep = -1;
     results = [];
-    versionTagRecorded = false;
   }
 
   function clearSwitch() {
@@ -281,7 +287,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
   function clearScope() {
     assignments = [];
-    skipDwsTags = false;
     localScope = [];
     localDraft = [];
     resetEvidence();
@@ -403,7 +408,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         Boolean(confirmations.wiring && confirmations.usb && (!room.schedulerPanels || confirmations.navigator)),
       Boolean(validations?.length === count() && validations.every(codecReady)),
       Boolean(switchSaved),
-      testStep >= roomStateScenarios(count() === 3).length && results.every(({ good }) => good),
+      deploymentVerified(),
     ];
   }
 
@@ -633,14 +638,19 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   function webexAccountCard(panel) {
     const card = el('section', '', 'webex-account-card');
     card.setAttribute('aria-label', 'Webex account');
+    const avatar = el('div', 'W', 'webex-account-avatar');
+    avatar.setAttribute('aria-hidden', 'true');
     const account = el('div', '', 'webex-account-details');
     const heading = el('strong', 'Signed in to Webex');
-    const identity = el('dl', '', 'webex-account-fields');
+    const summary = el('p', '', 'webex-account-meta');
+    summary.hidden = true;
     const expiryFields = el('dl', '', 'webex-account-fields');
     const controls = el('div', '', 'webex-account-actions');
+    const menu = el('details', '', 'webex-account-menu');
+    const menuBody = el('div', '', 'webex-account-popover');
     const authorizeDetails = button('Authorize account details', () => beginWebexSignIn(true));
     authorizeDetails.hidden = true;
-    controls.append(authorizeDetails, button('Sign out of Collaboration Control Hub', () => {
+    const signOut = button('Sign out', () => {
       webex.clear();
       clearScope();
       clearWebexProfile();
@@ -649,10 +659,12 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       notice = 'Signed out of Collaboration Control Hub.';
       failed = false;
       render();
-    }));
-    account.append(heading, identity, expiryFields);
-    card.append(account, controls);
-    panel.append(card);
+    });
+    signOut.setAttribute('aria-label', 'Sign out of Collaboration Control Hub');
+    menuBody.append(expiryFields, authorizeDetails, signOut);
+    menu.append(el('summary', 'Account'), menuBody);
+    account.append(heading, summary);
+    card.append(avatar, account, controls);
 
     function field(list, label, value) {
       const row = el('div');
@@ -662,20 +674,30 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       list.append(row);
     }
 
-    function expiration(label, timestamp) {
+    function expiration(timestamp, options) {
       if (!Number.isFinite(timestamp)) return;
       const date = new Date(timestamp);
       if (Number.isNaN(date.getTime())) return;
-      const time = el('time', date.toLocaleString(undefined, {
-        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-      }));
+      const time = el('time', date.toLocaleString(undefined, options));
       time.dateTime = date.toISOString();
-      field(expiryFields, label, time);
+      return time;
     }
 
     const expiry = webex.expiry();
-    expiration('Token expires', expiry?.tokenExpiresAt);
-    if (expiry?.tokenExpiresAt !== expiry?.expiresAt) expiration('Installer session expires', expiry?.expiresAt);
+    const clock = { hour: 'numeric', minute: '2-digit' };
+    const fullDate = { ...clock, month: 'short', day: 'numeric', timeZoneName: 'short' };
+    const sessionTime = expiration(expiry?.expiresAt, clock);
+    if (sessionTime) {
+      const deadline = el('span', 'Session expires ', 'webex-account-meta');
+      deadline.append(sessionTime);
+      controls.append(deadline);
+    }
+    const tokenTime = expiration(expiry?.tokenExpiresAt, fullDate);
+    const sessionDate = expiration(expiry?.expiresAt, fullDate);
+    if (tokenTime) field(expiryFields, 'Token expires', tokenTime);
+    if (sessionDate && expiry.tokenExpiresAt !== expiry.expiresAt) field(expiryFields, 'Installer session expires', sessionDate);
+    controls.append(menu);
+    panel.append(card);
 
     if (!webexProfile) {
       const controller = new AbortController();
@@ -685,8 +707,20 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     void result.then((details) => {
       if (controller.signal.aborted || !card.isConnected) return;
       heading.textContent = details?.name || 'Signed in to Webex';
-      field(identity, 'Email', details?.email || 'Unavailable');
-      field(identity, details?.organization ? 'Organization' : 'Organization ID', details?.organization || details?.orgId || 'Unavailable');
+      const summaryFields = [details?.email, details?.organization].filter(Boolean);
+      summary.textContent = summaryFields.join(' · ');
+      summary.hidden = !summaryFields.length;
+      if (!details?.organization && details?.orgId) field(expiryFields, 'Organization ID', details.orgId);
+      if (details?.name) {
+        avatar.textContent = details.name.split(/\s+/).slice(0, 2).map((word) => [...word][0]).join('').toLocaleUpperCase();
+      }
+      if (details?.avatar) {
+        const image = el('img');
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.addEventListener('load', () => avatar.replaceChildren(image), { once: true });
+        image.src = details.avatar;
+      }
       authorizeDetails.hidden = Boolean(details?.name && details?.email && details?.organization);
     });
   }
@@ -845,60 +879,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     search.addEventListener('input', () => { query = search.value; showDevices(); });
     showDevices();
     showSelection();
-  }
-
-  function continueFromWebex() {
-    if (busy || !completeScope()) return;
-    if (pagesPreview || !cloudScope().some((device) => missingBlueprintTags(device).length)) {
-      advance();
-      return;
-    }
-
-    const description = el('div', '', 'dws-tag-description');
-    description.append(el('p', 'Use these tags to find the selected Codecs in Collaboration Control Hub.'), list(blueprintTags));
-    description.append(el('p', 'After installation and final Split are verified, the installer records the running release as ' +
-      blueprintVersionTag(release.tag) + '.'));
-    confirmAction('Tag selected devices?', [], (choice) => {
-      if (choice === 'skip') {
-        skipDwsTags = true;
-        advance();
-      } else {
-        void tagScopeAndContinue();
-      }
-    }, { content: description, choices: [['add', 'Add Tags & Continue'], ['skip', 'Skip & Continue', false]] });
-  }
-
-  async function writeDwsTags(signal, releaseTag) {
-    const errors = [];
-    let selectionChanged = false;
-    for (const device of cloudScope()) {
-      try {
-        const updated = await api.updateBlueprintTags(device, signal, releaseTag);
-        signal.throwIfAborted();
-        if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) {
-          selectionChanged = true;
-          errors.push(device.name + ' changed.' + (releaseTag ? '' : ' Select the devices again.'));
-          if (releaseTag) continue;
-        }
-        inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
-      } catch (error) {
-        signal.throwIfAborted();
-        errors.push(device.name + ' · ' + (error instanceof Error ? error.message : 'Could not verify DWS tags.'));
-      }
-    }
-    if (selectionChanged && !releaseTag) clearScope();
-    if (errors.length) throw new Error((releaseTag ? 'DWS version tagging' : 'DWS tagging') + ' did not complete. ' + errors.join(' '));
-  }
-
-  async function tagScopeAndContinue() {
-    if (pagesPreview || stage !== webexSignInStage || !completeScope()) return;
-    skipDwsTags = false;
-    let verified = false;
-    await run('Adding DWS tags to the selected devices…', async (signal) => {
-      await writeDwsTags(signal);
-      verified = true;
-    });
-    if (verified) advance();
   }
 
   function credentialsFor(panel, title, hints = []) {
@@ -1315,7 +1295,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       progress = [];
       testStep = -1;
       results = [];
-      versionTagRecorded = false;
       const reverified = await verifySelected(signal);
       if (!canVisit(deploymentIndex, completion()) || !usbInstalled || reviewed.release !== release ||
           JSON.stringify(reviewed.room) !== JSON.stringify(room)) {
@@ -1372,13 +1351,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     });
   }
 
-  async function recordDwsVersion(signal) {
-    const releaseTag = review.reviewed.release.tag;
-    await writeDwsTags(signal, releaseTag);
-    versionTagRecorded = true;
-    notice = 'Recorded ' + blueprintVersionTag(releaseTag) + ' on all selected Codecs.';
-  }
-
   function functionalTest(panel) {
     const scenarios = roomStateScenarios(count() === 3);
     const current = scenarios[testStep];
@@ -1413,9 +1385,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     if (!current) {
       panel.append(el('p', 'Deployment Verification complete. The room ended in Split.', 'status'));
       panel.append(el('p', 'Configure Presenter Track on the Primary Codec if using presenter based camera automation.'));
-      if (trackDwsVersion() && !versionTagRecorded) {
-        panel.append(button('Retry DWS version tag', () => void run('Recording the DWS version…', recordDwsVersion)));
-      }
       return;
     }
 
@@ -1429,7 +1398,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       if (good) {
         testStep += 1;
         notice = current.name + ' verified on all Codecs.';
-        if (testStep === scenarios.length && trackDwsVersion()) await recordDwsVersion(signal);
       } else {
         failed = true;
         notice = 'The required state is pending. Allow the room to finish and retry, or request Split for recovery.';
@@ -1474,8 +1442,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         panel.append(button('Edit room settings', () => { clearReview(); render(); }));
         panel.append(button('Review and confirm deployment', () => confirmAction('Deploy the reviewed Divisible Workspace Blueprint changes?',
           ['Release ' + release.tag, ...plans.map(({ label, host }) => label + ' · ' + host),
-            'The installer will apply the listed settings, save and activate macros, and restart each Codec’s macro runtime.',
-            ...(trackDwsVersion() ? ['The installer records the DWS version tag after final Split is verified.'] : [])],
+            'The installer will apply the listed settings, save and activate macros, and restart each Codec’s macro runtime.'],
           deployReviewed), { primary: true, disabled: !canWrite() || review.capacity.some(({ state }) => state !== 'verified') }));
       }
       if (review.attempted && !installed) panel.append(button('Prepare a new review', () => {
@@ -1485,6 +1452,52 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }
     if (progress.length) panel.append(el('h2', 'Deployment progress'), list(progress.map(({ label, stage, detail }) => label + ' · ' + stage + ' · ' + detail)));
     if (installed) functionalTest(panel);
+  }
+
+  async function tagDeploymentAndFinish(releaseTag) {
+    if (!canTagDwsDevices() || !deploymentVerified()) return;
+    let tagged = false;
+    await run('Applying DWS tags to the verified Codecs…', async (signal) => {
+      const errors = [];
+      for (const device of cloudScope()) {
+        try {
+          const updated = await api.updateBlueprintTags(device, signal, releaseTag);
+          signal.throwIfAborted();
+          if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) {
+            throw new Error('The verified device changed.');
+          }
+          inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
+        } catch (error) {
+          signal.throwIfAborted();
+          errors.push(device.name + ' · ' + (error instanceof Error ? error.message : 'Could not verify DWS tags.'));
+        }
+      }
+      if (errors.length) throw new Error('DWS tagging did not complete. ' + errors.join(' '));
+      tagged = true;
+    });
+    if (tagged) returnHome();
+  }
+
+  function returnHome() {
+    end();
+    onExit();
+  }
+
+  function finishDeployment() {
+    if (!canTagDwsDevices()) {
+      returnHome();
+      return;
+    }
+    const releaseTag = review.reviewed.release.tag;
+    const description = el('div', '', 'dws-tag-description');
+    description.append(
+      el('p', 'DWS tags group these Codecs in Collaboration Control Hub. The version tag records the verified release.'),
+      list([...blueprintTags, blueprintVersionTag(releaseTag)]),
+    );
+    confirmAction('Apply DWS tags?', [], (choice) => {
+      if (choice === 'skip') returnHome();
+      else void tagDeploymentAndFinish(releaseTag);
+    }, { content: description, choices: [['add', 'Add Tags & Finish'], ['skip', 'Skip & Finish', false]] });
   }
 
   const renderStage = [architecture, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
@@ -1571,12 +1584,9 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const next = nextStage();
     if (next !== undefined) {
       const disabled = !canVisit(next, done);
-      actions.append(button('Continue', stage === webexSignInStage ? continueFromWebex : advance, { primary: true, disabled }));
+      actions.append(button('Continue', advance, { primary: true, disabled }));
     } else if (done[stage]) {
-      actions.append(button('Finish and return Home', () => {
-        end();
-        onExit();
-      }, { primary: true }));
+      actions.append(button('Finish and return Home', finishDeployment, { primary: true }));
     }
   }
 

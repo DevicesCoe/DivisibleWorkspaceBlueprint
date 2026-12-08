@@ -1,4 +1,4 @@
-import { blueprintTags, isBlueprintVersionTag, versionTagPatch } from '../src/webex/tags.js';
+import { blueprintTags, deploymentTagPatch, isBlueprintVersionTag } from '../src/webex/tags.js';
 
 const installer = new URL('http://localhost:5180/');
 const webex = new URL('https://webexapis.com');
@@ -87,7 +87,7 @@ async function relay(request, response, resource) {
       if (typeof device?.id !== 'string' || !Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string')) {
         return reply(response, 502);
       }
-      const patch = versionTagPatch(tags, versionTag);
+      const patch = deploymentTagPatch(tags, versionTag);
       if (!patch) return reply(response, 204);
       const etag = snapshot.headers.get('ETag');
       if (patch.op === 'replace' && etag && !etag.startsWith('W/')) headers['If-Match'] = etag;
