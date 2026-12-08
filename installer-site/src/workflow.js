@@ -313,42 +313,58 @@ function passwordControl({ newAccount = false } = {}) {
   return { control, password };
 }
 
-function credentialFields(container, labelText, defaultUsername = '', passwordOptions = {}) {
+function credentialFields(container, labelText) {
   const group = el('fieldset', '', 'codec-settings');
   group.append(el('legend', labelText));
   container.append(group);
-  return credentialInputs(group, defaultUsername, passwordOptions);
+  return credentialInputs(group);
 }
 
-function credentialInputs(container, defaultUsername = '', passwordOptions = {}) {
+function credentialInputs(container, { username: defaultUsername = '', password: defaultPassword = '', newAccount = false } = {}) {
   const username = input('text', defaultUsername);
   username.maxLength = 127;
   username.autocomplete = 'username';
-  if (passwordOptions.newAccount) username.placeholder = newAccountUsername + ' recommended';
-  const { control, password } = passwordControl(passwordOptions);
+  if (newAccount) username.placeholder = newAccountUsername + ' recommended';
+  const { control, password } = passwordControl({ newAccount });
+  password.value = defaultPassword;
   const fields = el('div', '', 'configuration-fields');
   fields.append(label('Username', username, { required: true }), control);
   container.append(fields);
   return () => {
     const result = { username: username.value.trim(), password: password.value };
-    if (!passwordOptions.newAccount) password.value = '';
-    if (passwordOptions.newAccount && result.password.length < minimumPasswordLength) {
+    if (!newAccount) password.value = '';
+    if (newAccount && result.password.length < minimumPasswordLength) {
       throw new Error('Use a password with at least ' + minimumPasswordLength + ' characters.');
     }
     return result;
   };
 }
 
+function commonCredentialCard(container, title, options) {
+  const card = el('section', '', 'local-account-card common-credential-card');
+  const heading = el('h3', title);
+  heading.id = 'common-credential-heading';
+  card.setAttribute('aria-labelledby', heading.id);
+  card.append(heading);
+  container.append(card);
+  return credentialInputs(card, options);
+}
+
 function codecAccountCard(device, index, status) {
   const card = el('section', '', 'local-account-card');
   const header = el('div', '', 'local-account-card-header');
   const title = el('div', '', 'local-account-device-title');
-  const heading = el('h3', device?.name || 'Selected Codec');
+  const heading = el('h3', device?.name || role(index));
   heading.id = 'local-account-codec-' + index;
-  const codecRole = el('p', role(index), 'local-account-role');
-  codecRole.id = heading.id + '-role';
-  card.setAttribute('aria-labelledby', codecRole.id + ' ' + heading.id);
-  title.append(codecRole, heading);
+  const labels = [heading.id];
+  if (device?.name) {
+    const codecRole = el('p', role(index), 'local-account-role');
+    codecRole.id = heading.id + '-role';
+    labels.unshift(codecRole.id);
+    title.append(codecRole);
+  }
+  card.setAttribute('aria-labelledby', labels.join(' '));
+  title.append(heading);
   header.append(title);
   if (status) header.append(status);
   const details = [device?.product, device?.host, device?.serial].filter(Boolean);
@@ -1275,18 +1291,9 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     showSelection();
   }
 
-  function credentialsFor(panel, title, hints = [], { mode = accountMode, defaultUsername = '', passwordOptions = {}, targets = scope() } = {}) {
-    const read = mode === 'common'
-      ? [credentialFields(panel, title + ' for all Codecs', hints[0] || defaultUsername, passwordOptions)]
-      : Array.from({ length: count() }, (_, i) => credentialFields(panel,
-        [role(i), targets[i]?.name, title].filter(Boolean).join(' · '), hints[i] || defaultUsername, passwordOptions));
-    return () => {
-      const captured = read.map((get) => get());
-      return validateCredentials(mode === 'common' ? Array.from({ length: count() }, () => captured[0]) : captured);
-    };
-  }
-
-  function validateCredentials(credentials) {
+  function readCredentials(readers) {
+    const captured = readers.map((read) => read());
+    const credentials = accountMode === 'common' ? Array.from({ length: count() }, () => captured[0]) : captured;
     if (credentials.some(({ username, password }) => !username || username.includes(':') || !password)) {
       throw new Error('Enter a username without a colon and a password for every selected Codec.');
     }
@@ -1418,14 +1425,21 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       return;
     }
 
-    const read = credentialsFor(panel, 'New DWS administrator', [], {
-      mode: cloudAccountChoice === 'add-common' ? 'common' : 'distinct',
-      defaultUsername: newAccountUsername,
-      passwordOptions: { newAccount: true },
-      targets,
-    });
+    const options = { username: newAccountUsername, newAccount: true };
+    let readers;
+    if (accountMode === 'common') {
+      readers = [commonCredentialCard(panel, 'New DWS administrator for all Codecs', options)];
+    } else {
+      const cards = el('div', '', 'local-account-results codec-credential-cards');
+      readers = Array.from({ length: count() }, (_, i) => {
+        const card = codecAccountCard(targets[i], i);
+        cards.append(card);
+        return credentialInputs(card, options);
+      });
+      panel.append(cards);
+    }
     panel.append(el('p', 'Use at least ' + minimumPasswordLength + ' characters. Your Codecs may enforce additional password rules.', 'field-note'));
-    panel.append(button('Review and create accounts', () => takeCredentials(read, (credentials) => {
+    panel.append(button('Review and create accounts', () => takeCredentials(() => readCredentials(readers), (credentials) => {
       confirmAction('Create these local administrator accounts?', targets.map((device, i) =>
         role(i) + ' · ' + device.name + ' · ' + credentials[i].username), () => {
         void run('Creating accounts and reading them back…', async (signal) => {
@@ -1447,47 +1461,36 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }), { primary: true, disabled: !completeScope() }));
   }
 
-  function codecTargets(panel, connected) {
-    const cloud = mode === 'cloud';
-    const current = scope();
-    const fields = Array.from({ length: count() }, (_, i) => {
-      const target = cloud ? current[i] : (localDraft[i] ?? {});
-      const host = input('text', target?.host);
-      const serial = input('text', target?.serial);
-      host.readOnly = serial.readOnly = cloud || connected;
-      host.autocapitalize = 'none';
-      serial.autocapitalize = 'characters';
-      if (!cloud) {
-        const remember = () => { localDraft[i] = { host: host.value, serial: serial.value }; };
-        host.addEventListener('input', remember);
-        serial.addEventListener('input', remember);
-      }
-      const group = el('fieldset', '', 'codec-settings');
-      const title = [role(i), cloud ? target?.name : ''].filter(Boolean).join(' · ');
-      const inputs = el('div', '', 'configuration-fields');
-      inputs.append(label(role(i) + ' hostname or IP address', host, { required: !host.readOnly }),
-        label(role(i) + ' expected serial number', serial, { required: !serial.readOnly }));
-      group.append(el('legend', title), inputs);
-      if (signInResults[i]) group.append(el('p', signInResults[i], 'field-note'));
-      panel.append(group);
-      return { host, serial };
-    });
+  function codecAddressInputs(card, index) {
+    const draft = localDraft[index];
+    const host = input('text', draft?.host);
+    const serial = input('text', draft?.serial);
+    host.autocapitalize = 'none';
+    serial.autocapitalize = 'characters';
+    const remember = () => { localDraft[index] = { host: host.value, serial: serial.value }; };
+    host.addEventListener('input', remember);
+    serial.addEventListener('input', remember);
+    const fields = el('div', '', 'configuration-fields');
+    fields.append(label('Hostname or IP address', host, { required: true }),
+      label('Expected serial number', serial, { required: true }));
+    card.append(fields);
     return () => {
-      if (cloud) return current;
-      const targets = fields.map(({ host, serial }, i) => {
-        let address;
-        try { address = normalizeHost(host.value); }
-        catch { throw new Error('Enter a valid hostname or IP address for ' + role(i) + '.'); }
-        const expected = normalizeSerial(serial.value);
-        if (!expected) throw new Error('Enter the expected serial number for ' + role(i) + '.');
-        return { host: address, serial: expected, name: address };
-      });
-      if (new Set(targets.map(({ host }) => host)).size !== targets.length ||
-          new Set(targets.map(({ serial }) => serial)).size !== targets.length) {
-        throw new Error('Each Codec needs a distinct address and serial number.');
-      }
-      return targets;
+      let address;
+      try { address = normalizeHost(host.value); }
+      catch { throw new Error('Enter a valid hostname or IP address for ' + role(index) + '.'); }
+      const expected = normalizeSerial(serial.value);
+      if (!expected) throw new Error('Enter the expected serial number for ' + role(index) + '.');
+      return { host: address, serial: expected, name: address };
     };
+  }
+
+  function readCodecAddresses(readers) {
+    const targets = readers.map((read) => read());
+    if (new Set(targets.map(({ host }) => host)).size !== targets.length ||
+        new Set(targets.map(({ serial }) => serial)).size !== targets.length) {
+      throw new Error('Each Codec needs a distinct address and serial number.');
+    }
+    return targets;
   }
 
   async function connectScope(targets, credentials, signal) {
@@ -1541,59 +1544,44 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
   function localStage(panel) {
     panel.append(el('p', 'Connect to each Codec over the local network. Trust its HTTPS certificate in the Codec Web UI and allow browser local network access if prompted.'));
+    const cloud = mode === 'cloud';
     const connected = sessions.length > 0;
-    if (mode === 'cloud' && cloudAccountChoice === 'existing' && accountSelectionConfirmed) {
-      const targets = cloudScope();
-      const cards = el('div', '', 'local-account-results existing-account-sign-in');
-      const read = targets.map((device, i) => {
-        const card = codecAccountCard(device, i);
-        const readCredentials = connected ? undefined : credentialInputs(card);
-        if (signInResults[i]) card.append(el('p', signInResults[i], 'local-account-message'));
-        cards.append(card);
-        return readCredentials;
-      });
-      panel.append(cards);
-      if (connected) {
-        panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));
-      } else {
-        panel.append(button('Connect and verify serial numbers', () => takeCredentials(
-          () => validateCredentials(read.map((get) => get())),
-          (credentials) => void run('Connecting to each selected Codec…', (signal) => connectScope(targets, credentials, signal)),
-        ), { primary: true }));
-      }
-      return;
+    const showCredentials = !connected;
+    const common = accountMode === 'common';
+    if (showCredentials && !cloud) credentialMode(panel);
+
+    const devices = scope();
+    const addressReaders = [];
+    const credentialReaders = [];
+    const cards = el('div', '', 'local-account-results codec-credential-cards');
+    const signInDefaults = (i) => ({
+      username: usernames[i],
+      password: busy ? undefined : signInCredentials?.[i]?.password,
+    });
+    for (let i = 0; i < count(); i += 1) {
+      const device = devices[i];
+      const card = codecAccountCard(cloud ? device : { host: device?.host, serial: device?.serial }, i);
+      if (!cloud && !connected) addressReaders.push(codecAddressInputs(card, i));
+      if (showCredentials && !common) credentialReaders.push(credentialInputs(card, signInDefaults(i)));
+      if (signInResults[i]) card.append(el('p', signInResults[i], 'local-account-message'));
+      cards.append(card);
     }
-    const targets = codecTargets(panel, connected);
+    panel.append(cards);
+    if (showCredentials && common) {
+      credentialReaders.push(commonCredentialCard(panel, 'Local administrator for all Codecs', signInDefaults(0)));
+    }
+
     if (connected) {
       panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));
       return;
     }
-    if (mode === 'cloud' && accountSelectionConfirmed) {
-      const connectWith = (credentials) => {
-        const devices = targets();
-        void run('Connecting to each selected Codec…', (signal) => connectScope(devices, credentials, signal));
-      };
-      if (signInCredentials) {
-        panel.append(el('p', 'Using the account credentials selected in the Local administrator accounts step.', 'field-note'));
-        panel.append(button('Connect and verify serial numbers', () => connectWith(signInCredentials), { primary: true }));
-        panel.append(button('Change account selection', () => {
-          stage = accountCheckStage;
-          render(true);
-        }));
-      } else {
-        const read = credentialsFor(panel, 'Local administrator', usernames, { mode: accountMode });
-        panel.append(button('Connect and verify serial numbers', () => takeCredentials(read, connectWith), { primary: true }));
-      }
-      return;
-    }
-    credentialMode(panel);
-    const read = credentialsFor(panel, 'Local administrator', usernames);
     panel.append(button('Connect and verify serial numbers', () => takeCredentials(() => {
-      const devices = targets();
-      return { devices, credentials: read() };
-    }, ({ devices, credentials }) => {
-      void run('Connecting to each selected Codec…', (signal) => connectScope(devices, credentials, signal));
-    }), { primary: true }));
+      const targets = cloud ? devices : readCodecAddresses(addressReaders);
+      return { targets, credentials: readCredentials(credentialReaders) };
+    }, ({ targets, credentials }) => {
+      void run('Connecting to each selected Codec…', (signal) => connectScope(targets, credentials, signal));
+    }), { primary: true, disabled: cloud && !completeScope() }));
+    if (signInCredentials) panel.append(button('Change account selection', () => showStage(accountCheckStage)));
   }
 
   function componentStage(panel) {

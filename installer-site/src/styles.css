@@ -792,8 +792,11 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
   background: var(--surface);
 }
 
-.existing-account-sign-in { margin-top: 0; }
-.existing-account-sign-in .configuration-fields { grid-template-columns: minmax(0, 1fr); }
+.codec-credential-cards { margin-top: 0; }
+.codec-credential-cards .configuration-fields { grid-template-columns: minmax(0, 1fr); }
+.codec-credential-cards .configuration-fields + .configuration-fields { margin-top: 12px; }
+.codec-credential-cards .local-account-card-header + .configuration-fields { margin-top: 12px; }
+.common-credential-card h3 { margin: 0 0 12px; font-size: 16px; line-height: 1.35; }
 
 .local-account-card-header {
   display: flex;
