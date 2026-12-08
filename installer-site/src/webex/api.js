@@ -1,5 +1,5 @@
 import { codecModel, normalizeHost, normalizeSerial, supportedCodecModels } from '../device.js';
-import { missingBlueprintTags } from './tags.js';
+import { blueprintVersionTag, isBlueprintVersionTag, missingBlueprintTags, versionTagPatch } from './tags.js';
 
 const base = new URL('https://webexapis.com/v1/');
 const text = (value) => typeof value === 'string' ? value.trim() : '';
@@ -123,21 +123,29 @@ export function createWebexApi(session, { local = false } = {}) {
     return current;
   }
 
-  async function addBlueprintTags(device, signal) {
+  async function updateBlueprintTags(device, signal, releaseTag) {
     const current = await deviceDetails(device.id, signal);
     if (!current.selectable || current.serial !== device.serial || current.host !== device.host) return current;
     const path = 'devices/' + encodeURIComponent(device.id);
-    const missing = missingBlueprintTags(current);
-    if (!missing.length) return current;
-    await request(path, { method: 'PATCH', signal, body: [{
-      op: 'add', path: 'tags', value: missing,
-    }] });
+    const versionTag = releaseTag === undefined ? undefined : blueprintVersionTag(releaseTag);
+    let patch;
+    if (versionTag) {
+      patch = versionTagPatch(current.tags, versionTag);
+      if (patch && local) patch = { op: 'replace', path: 'dws_version', value: [versionTag] };
+    } else {
+      const missing = missingBlueprintTags(current);
+      if (missing.length) patch = { op: 'add', path: 'tags', value: missing };
+    }
+    if (!patch) return current;
+    await request(path, { method: 'PATCH', signal, body: [patch] });
     const updated = await deviceDetails(device.id, signal);
-    if (missingBlueprintTags(updated).length || !current.tags.every((tag) => updated.tags.includes(tag))) {
+    const retained = versionTag ? current.tags.filter((tag) => !isBlueprintVersionTag(tag)) : current.tags;
+    const verified = versionTag ? !versionTagPatch(updated.tags, versionTag) : !missingBlueprintTags(updated).length;
+    if (!verified || !retained.every((tag) => updated.tags.includes(tag))) {
       throw new Error('Webex did not confirm that the DWS tags were added and existing tags were retained.');
     }
     return updated;
   }
 
-  return { inventory, command, deviceDetails, addBlueprintTags, accountDetails };
+  return { inventory, command, deviceDetails, updateBlueprintTags, accountDetails };
 }

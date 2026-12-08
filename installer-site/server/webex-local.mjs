@@ -1,4 +1,4 @@
-import { blueprintTags } from '../src/webex/tags.js';
+import { blueprintTags, isBlueprintVersionTag, versionTagPatch } from '../src/webex/tags.js';
 
 const installer = new URL('http://localhost:5180/');
 const webex = new URL('https://webexapis.com');
@@ -48,6 +48,7 @@ async function relay(request, response, resource) {
 
   const headers = { Authorization: authorization, Accept: 'application/json' };
   let body;
+  let versionTag;
   if (mediaType) {
     if (request.headers['content-type'] !== mediaType) return reply(response, 415);
     try {
@@ -56,10 +57,14 @@ async function relay(request, response, resource) {
       if (request.method === 'PATCH') {
         const patch = Array.isArray(data) && data.length === 1 && data[0];
         const value = patch?.value;
-        if (patch?.op !== 'add' || patch.path !== 'tags' || !Array.isArray(value) ||
-            !value.length || value.length > blueprintTags.length || new Set(value).size !== value.length ||
-            value.some((tag) => !blueprintTags.includes(tag))) return reply(response, 400);
-        body = JSON.stringify([{ op: 'add', path: 'tags', value }]);
+        if (!Array.isArray(value) || !value.length) return reply(response, 400);
+        if (patch.op === 'replace' && patch.path === 'dws_version' && value.length === 1 && isBlueprintVersionTag(value[0])) {
+          versionTag = value[0];
+        } else {
+          if (patch.op !== 'add' || patch.path !== 'tags' || value.length > blueprintTags.length ||
+              new Set(value).size !== value.length || value.some((tag) => !blueprintTags.includes(tag))) return reply(response, 400);
+          body = JSON.stringify([{ op: 'add', path: 'tags', value }]);
+        }
       } else {
         body = JSON.stringify(data);
       }
@@ -70,7 +75,25 @@ async function relay(request, response, resource) {
   }
 
   try {
-    const upstream = await fetch(new URL(path + resource.search, webex), {
+    const destination = new URL(path + resource.search, webex);
+    if (versionTag) {
+      const snapshot = await fetch(destination, {
+        headers: { Authorization: authorization, Accept: 'application/json' },
+        redirect: 'error', signal: AbortSignal.timeout(15_000),
+      });
+      if (!snapshot.ok) return reply(response, snapshot.status);
+      const device = await snapshot.json();
+      const tags = device?.tags ?? [];
+      if (typeof device?.id !== 'string' || !Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string')) {
+        return reply(response, 502);
+      }
+      const patch = versionTagPatch(tags, versionTag);
+      if (!patch) return reply(response, 204);
+      const etag = snapshot.headers.get('ETag');
+      if (patch.op === 'replace' && etag && !etag.startsWith('W/')) headers['If-Match'] = etag;
+      body = JSON.stringify([patch]);
+    }
+    const upstream = await fetch(destination, {
       method: request.method, headers, body, redirect: 'error', signal: AbortSignal.timeout(15_000),
     });
     if (!upstream.ok) return reply(response, upstream.status);
