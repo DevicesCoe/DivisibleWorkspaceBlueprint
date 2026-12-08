@@ -124,12 +124,14 @@ function platformLogo(source, { className = 'architecture-platform-logo', alt = 
   return image;
 }
 
-function optionGroup(title, name, options, selected, { cards = false, onChange } = {}) {
+function optionGroup(title, name, options, selected, { cards = false, description, onChange } = {}) {
   const group = el('fieldset', '', 'architecture-group');
   const choices = el('div', '', cards ? 'architecture-cards' : 'architecture-segments');
   const legend = el('legend', title);
   markRequired(legend);
-  group.append(legend, choices);
+  group.append(legend);
+  if (description) group.append(el('p', description, 'architecture-group-description'));
+  group.append(choices);
   for (const { value, name: optionName, badge, description, footnote, visual, disabled = false } of options) {
     const radio = input('radio', value);
     radio.name = name;
@@ -177,18 +179,156 @@ function list(items) {
   return node;
 }
 
-function credentialFields(container, labelText, defaultUsername = '') {
-  const username = input('text', defaultUsername);
+const newAccountUsername = 'dws_admin';
+const minimumPasswordLength = 8;
+const maximumPasswordLength = 255;
+const passwordCharacterSets = [
+  'abcdefghijkmnopqrstuvwxyz',
+  'ABCDEFGHJKLMNPQRSTUVWXYZ',
+  '23456789',
+  '!@#$%^&*()-_=+[]{}?',
+];
+
+function randomPassword(length, characterSets) {
+  const alphabet = characterSets.join('');
+  const value = new Uint32Array(1);
+  const randomIndex = (max) => {
+    const range = 0x1_0000_0000;
+    const ceiling = range - (range % max);
+    do { crypto.getRandomValues(value); } while (value[0] >= ceiling);
+    return value[0] % max;
+  };
+  const password = characterSets.map((characters) => characters[randomIndex(characters.length)]);
+  while (password.length < length) password.push(alphabet[randomIndex(alphabet.length)]);
+  for (let index = password.length - 1; index > 0; index -= 1) {
+    const swap = randomIndex(index + 1);
+    [password[index], password[swap]] = [password[swap], password[index]];
+  }
+  return password.join('');
+}
+
+function showPasswordGenerator(container, password) {
+  const dialog = el('dialog', '', 'workflow-dialog password-generator-dialog');
+  dialog.setAttribute('aria-label', 'Generate password');
+  const form = el('form');
+  form.method = 'dialog';
+  const style = select([
+    ['4', 'Letters, numbers and symbols'],
+    ['3', 'Letters and numbers'],
+    ['2', 'Letters only'],
+  ], '4');
+  style.autofocus = true;
+  const length = input('number', '20');
+  length.min = minimumPasswordLength;
+  length.max = maximumPasswordLength;
+  length.step = 1;
+  const settings = el('div', '', 'configuration-fields');
+  settings.append(label('Style', style), label('Length (characters)', length, { required: true }));
+
+  const preview = input('text');
+  preview.readOnly = true;
+  const regenerate = el('button', 'Regenerate');
+  regenerate.type = 'button';
+  const cancel = el('button', 'Cancel');
+  cancel.type = 'button';
+  const apply = el('button', 'Use password', 'primary');
+  apply.type = 'submit';
+  const actions = el('div', '', 'page-actions');
+  actions.append(cancel, apply);
+  form.append(el('h2', 'Generate password'), settings,
+    el('p', 'Choose a style that meets your Codec’s password policy.', 'field-note'),
+    label('Generated password', preview), regenerate, actions);
+  dialog.append(form);
+
+  function regeneratePassword() {
+    const valid = length.validity.valid;
+    preview.value = valid ? randomPassword(length.valueAsNumber, passwordCharacterSets.slice(0, Number(style.value))) : '';
+    regenerate.disabled = apply.disabled = !valid;
+  }
+
+  length.addEventListener('input', regeneratePassword);
+  style.addEventListener('change', regeneratePassword);
+  regenerate.addEventListener('click', regeneratePassword);
+  cancel.addEventListener('click', () => dialog.close());
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!preview.value) return;
+    password.value = preview.value;
+    dialog.close();
+    password.dispatchEvent(new Event('input', { bubbles: true }));
+    password.focus({ preventScroll: true });
+  });
+  dialog.addEventListener('close', () => {
+    preview.value = '';
+    dialog.remove();
+  }, { once: true });
+  regeneratePassword();
+  container.append(dialog);
+  dialog.showModal();
+}
+
+function passwordControl({ newAccount = false } = {}) {
   const password = input('password');
+  password.autocomplete = newAccount ? 'new-password' : 'current-password';
+  password.maxLength = maximumPasswordLength;
+  if (newAccount) password.minLength = minimumPasswordLength;
+  const control = el('div', '', 'password-control');
+  const field = el('div', '', 'password-control-field');
+  field.append(label('Password', password, { required: true }));
+  const reveal = el('button', '', 'password-reveal');
+  reveal.type = 'button';
+  reveal.setAttribute('aria-label', 'Show password');
+  reveal.setAttribute('aria-pressed', 'false');
+  reveal.title = 'Show password';
+  const eye = svgNode('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  eye.append(svgNode('path', { d: 'M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6z' }),
+    svgNode('circle', { cx: 12, cy: 12, r: 2.7 }));
+  reveal.append(eye);
+  reveal.addEventListener('click', () => {
+    const visible = password.type === 'password';
+    password.type = visible ? 'text' : 'password';
+    reveal.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+    reveal.setAttribute('aria-pressed', String(visible));
+    reveal.title = visible ? 'Hide password' : 'Show password';
+    password.focus({ preventScroll: true });
+  });
+  field.append(reveal);
+  control.append(field);
+  if (newAccount) {
+    const generateButton = el('button', '', 'password-generate');
+    generateButton.type = 'button';
+    generateButton.title = 'Generate password';
+    generateButton.setAttribute('aria-label', 'Generate password');
+    generateButton.setAttribute('aria-haspopup', 'dialog');
+    const die = svgNode('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    die.append(svgNode('rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }));
+    for (const [cx, cy] of [[8, 8], [16, 8], [12, 12], [8, 16], [16, 16]]) {
+      die.append(svgNode('circle', { cx, cy, r: 1 }));
+    }
+    generateButton.append(die);
+    generateButton.addEventListener('click', () => showPasswordGenerator(control, password));
+    control.append(generateButton);
+  }
+  return { control, password };
+}
+
+function credentialFields(container, labelText, defaultUsername = '', passwordOptions = {}) {
+  const username = input('text', defaultUsername);
   username.maxLength = 127;
+  username.autocomplete = 'username';
+  if (passwordOptions.newAccount) username.placeholder = newAccountUsername + ' recommended';
+  const { control, password } = passwordControl(passwordOptions);
   const group = el('fieldset', '', 'codec-settings');
   const fields = el('div', '', 'configuration-fields');
-  fields.append(label('Username', username, { required: true }), label('Password', password, { required: true }));
+  fields.append(label('Username', username, { required: true }), control);
   group.append(el('legend', labelText), fields);
   container.append(group);
   return () => {
     const result = { username: username.value.trim(), password: password.value };
-    password.value = '';
+    if (!passwordOptions.newAccount) password.value = '';
+    if (passwordOptions.newAccount && result.password.length < minimumPasswordLength) {
+      throw new Error('Use a password with at least ' + minimumPasswordLength + ' characters.');
+    }
     return result;
   };
 }
@@ -215,6 +355,9 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let showRequirements = false;
   let accounts;
   let accountMode = 'common';
+  let cloudAccountChoice = 'add-common';
+  let signInCredentials;
+  let accountSelectionConfirmed = false;
   let usernames = [];
   let accountMessages = [];
   let sessions = [];
@@ -306,6 +449,9 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
   function resetEvidence() {
     accounts = undefined;
+    cloudAccountChoice = 'add-common';
+    signInCredentials = undefined;
+    accountSelectionConfirmed = false;
     accountMessages = [];
     usernames = [];
     accountMode = 'common';
@@ -442,7 +588,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     return [
       Boolean(release && room.switchModel),
       cloud && Boolean(webex.accessToken() && webexDevicesReady && completeScope()),
-      cloud && Boolean(accounts?.length === count() && accounts.every(({ ready }) => ready)),
+      cloud && accountSelectionConfirmed,
       Boolean(sessions.length === count() && sessions.every(Boolean)),
       devices().length === count() && devices().every(({ model }) => supportedCodecModels.includes(model)) &&
         Boolean(confirmations.wiring && confirmations.usb && (!room.schedulerPanels || confirmations.navigator)),
@@ -893,11 +1039,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         ];
       case webexSignInStage:
         return webexRequiredSteps();
-      case accountCheckStage: {
-        if (!accounts) return ['Check local administrators on the selected Codecs.'];
-        const missing = scope().flatMap((_, i) => accounts[i]?.ready ? [] : [role(i)]);
-        return missing.length ? ['Verify an active local administrator for ' + missing.join(', ') + '.'] : [];
-      }
+      case accountCheckStage:
+        return accountSelectionConfirmed ? [] : ['Create the selected local administrator accounts or choose Use Existing Accounts.'];
       case localSignInStage:
         return sessions.length === count() && sessions.every(Boolean) ? [] : [
           ...([...panel.querySelectorAll('input:required')].some((field) => field.validity.valueMissing)
@@ -1108,13 +1251,14 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     showSelection();
   }
 
-  function credentialsFor(panel, title, hints = []) {
-    const read = accountMode === 'common'
-      ? [credentialFields(panel, title + ' for all Codecs', hints[0])]
-      : Array.from({ length: count() }, (_, i) => credentialFields(panel, role(i) + ' administrator', hints[i]));
+  function credentialsFor(panel, title, hints = [], { mode = accountMode, defaultUsername = '', passwordOptions = {}, targets = scope() } = {}) {
+    const read = mode === 'common'
+      ? [credentialFields(panel, title + ' for all Codecs', hints[0] || defaultUsername, passwordOptions)]
+      : Array.from({ length: count() }, (_, i) => credentialFields(panel,
+        [role(i), targets[i]?.name, title].filter(Boolean).join(' · '), hints[i] || defaultUsername, passwordOptions));
     return () => {
       const captured = read.map((get) => get());
-      const credentials = accountMode === 'common' ? Array.from({ length: count() }, () => captured[0]) : captured;
+      const credentials = mode === 'common' ? Array.from({ length: count() }, () => captured[0]) : captured;
       if (credentials.some(({ username, password }) => !username || username.includes(':') || !password)) {
         throw new Error('Enter a username without a colon and a password for every selected Codec.');
       }
@@ -1146,47 +1290,140 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   }
 
   function accountStage(panel) {
+    function nextAccountAction(users) {
+      if (!users.length) return ['Create an Admin', 'Create a local account, assign it the Admin role, and leave it active.'];
+      if (users.some(({ rolesKnown }) => !rolesKnown)) return ['Verify Admin role', 'Verify an account’s Admin role and active status in the Codec web interface.'];
+      const isAdmin = (user) => user.roles.some((value) => value.toUpperCase() === 'ADMIN');
+      if (users.some((user) => !user.active && isAdmin(user))) return ['Activate an Admin', 'Activate an existing account with the Admin role.'];
+      if (users.some((user) => user.active && !isAdmin(user))) return ['Assign Admin role', 'Assign the Admin role to an active local account.'];
+      return ['Create an Admin', 'Create a local account, assign it the Admin role, and leave it active.'];
+    }
+
     panel.append(el('p', 'Every Codec needs an active local administrator before Local Sign-In.'));
-    panel.append(button('Check local administrators', () => void run('Reading local accounts…', async (signal) => {
+    panel.append(button(accounts ? 'Refresh local administrators' : 'Check local administrators', () => void run('Reading local accounts…', async (signal) => {
       const checked = await inspectAccounts(api, scope(), signal);
       signal.throwIfAborted();
       accounts = checked;
-      if (checked.some(({ ready }) => !ready)) disconnect();
       notice = '';
-    })));
-    if (accounts) panel.append(list(accounts.map(({ ready, checked }, i) => role(i) + ' · ' +
-      (ready ? 'Active administrator verified.' : checked ? 'No active administrator found.' :
-        'Account list unavailable. Review Users in the Codec Web UI and check Webex xAPI access.') +
-      (accountMessages[i] ? ' ' + accountMessages[i] : ''))));
-    if (accounts?.some(({ ready }) => !ready)) {
-      panel.append(el('p', 'To create an administrator manually, open Users on the Codec, add an active Admin account, then check the list again.'));
-      scope().forEach((device, i) => {
-        if (!accounts[i].ready) panel.append(link('Open ' + role(i) + ' Web UI', 'https://' + device.host), el('br'));
+    }), { disabled: !completeScope() }));
+    if (accounts) {
+      const selected = scope();
+      const cards = el('div', '', 'local-account-results');
+      accounts.forEach(({ ready, checked, accounts: users = [] }, i) => {
+        const device = selected[i];
+        const [action, guidance] = checked && !ready ? nextAccountAction(users) : ['', ''];
+        const card = el('section', '', 'local-account-card');
+        const header = el('div', '', 'local-account-card-header');
+        const title = el('div', '', 'local-account-device-title');
+        title.append(el('p', role(i), 'local-account-role'), el('h3', device?.name || 'Selected Codec'));
+        const state = el('span', checked ? (ready ? 'Ready' : action) : 'Unavailable', 'local-account-state');
+        state.dataset.state = checked ? (ready ? 'ready' : 'action-needed') : 'unavailable';
+        header.append(title, state);
+        const metadata = el('p', [device?.product, device?.host, device?.serial].filter(Boolean).join(' · '), 'local-account-device-meta');
+        const accountHeading = el('h4', 'Local accounts' + (checked ? ' · ' + users.length : ''));
+        card.append(header, metadata, accountHeading);
+        if (!checked) {
+          card.append(el('p', 'Could not read the account list. Check xAPI access, then try again.', 'local-account-empty'));
+        } else if (!users.length) {
+          card.append(el('p', 'No local accounts were returned.', 'local-account-empty'));
+        } else {
+          const userList = el('ul', '', 'local-account-users');
+          users.forEach(({ username, roles: userRoles, active, rolesKnown }) => {
+            const user = el('li', '', 'local-account-user');
+            const details = el('div', '', 'local-account-user-details');
+            details.append(el('strong', username));
+            const roleText = rolesKnown ? (userRoles.length ? userRoles.join(', ') : 'No role assigned') : 'Role not verified';
+            details.append(el('span', roleText, 'local-account-user-role'));
+            const activeState = el('span', active ? 'Active' : 'Inactive', 'local-account-user-state');
+            activeState.dataset.active = String(active);
+            user.append(details, activeState);
+            userList.append(user);
+          });
+          card.append(userList);
+        }
+        if (guidance) card.append(el('p', guidance, 'local-account-guidance'));
+        if (!ready && device?.host) card.append(link('Open codec web interface', 'https://' + device.host));
+        if (accountMessages[i]) card.append(el('p', accountMessages[i], 'local-account-message'));
+        cards.append(card);
       });
+      panel.append(cards);
+    } else if (accountMessages.length) {
+      panel.append(list(accountMessages.map((message, i) => role(i) + ' · ' + message)));
     }
 
-    credentialMode(panel);
-    if (!canWrite()) return;
-    const provisioning = el('details');
-    provisioning.append(el('summary', 'Create local administrator accounts'));
-    const read = credentialsFor(provisioning, 'New local administrator', usernames);
-    provisioning.append(button('Review account creation', () => takeCredentials(read, (credentials) => {
-      const targets = scope();
+    const targets = scope();
+    const choices = [
+      { value: 'add-common', name: 'Add Common Account' },
+      { value: 'add-distinct', name: 'Add Distinct Accounts' },
+      { value: 'existing', name: 'Use Existing Accounts' },
+    ];
+    const group = optionGroup('Credentials to use for Local Sign-In', 'cloud-account-choice', choices, cloudAccountChoice, {
+      description: 'The installer uses local administrator credentials to sign in to each Codec, verify its identity, and prepare the installation. The Blueprint runtime account is configured separately.',
+      onChange: (value) => {
+        if (sessions.length) disconnect();
+        cloudAccountChoice = value;
+        accountMode = value === 'add-common' ? 'common' : 'distinct';
+        signInCredentials = undefined;
+        accountSelectionConfirmed = value === 'existing';
+        usernames = [];
+        render();
+        document.getElementById('cloud-account-choice-' + value)?.focus({ preventScroll: true });
+      },
+    });
+    group.classList.add('cloud-account-options');
+    panel.append(group);
+
+    if (cloudAccountChoice === 'existing') {
+      const warning = el('div', '', 'local-account-warning');
+      warning.append(el('p', 'A dedicated DWS account makes audit logs easier to trace. Use a separate account for each integration and user.'));
+      if (!accounts) {
+        warning.append(el('p', 'Make sure an active Admin account is ready on every Codec. Use Check local administrators to verify the accounts.'));
+      }
+      panel.append(warning);
+      return;
+    }
+
+    if (accountSelectionConfirmed) {
+      const prepared = el('div', '', 'local-account-prepared');
+      prepared.append(el('strong', signInCredentials ? 'Credentials ready for Local Sign-In' : 'Account choice confirmed'));
+      prepared.append(el('p', usernames.map((username, i) => role(i) + ' · ' + username).join('  /  ')));
+      prepared.append(button('Change account choice', () => {
+        if (sessions.length) disconnect();
+        signInCredentials = undefined;
+        accountSelectionConfirmed = false;
+        render();
+      }));
+      panel.append(prepared);
+      return;
+    }
+
+    const read = credentialsFor(panel, 'New DWS administrator', [], {
+      mode: cloudAccountChoice === 'add-common' ? 'common' : 'distinct',
+      defaultUsername: newAccountUsername,
+      passwordOptions: { newAccount: true },
+      targets,
+    });
+    panel.append(el('p', 'Use at least ' + minimumPasswordLength + ' characters. Your Codecs may enforce additional password rules.', 'field-note'));
+    panel.append(button('Review and create accounts', () => takeCredentials(read, (credentials) => {
       confirmAction('Create these local administrator accounts?', targets.map((device, i) =>
         role(i) + ' · ' + device.name + ' · ' + credentials[i].username), () => {
         void run('Creating accounts and reading them back…', async (signal) => {
           const outcome = await provisionAccounts(api, targets, credentials, signal);
-          const checked = await inspectAccounts(api, targets, signal);
           signal.throwIfAborted();
-          accounts = checked;
+          const refreshed = accounts ? await inspectAccounts(api, targets, signal) : undefined;
+          signal.throwIfAborted();
+          accounts = refreshed;
           accountMessages = outcome.map(({ message }) => message);
-          usernames = credentials.map(({ username }) => username);
-          disconnect();
-          notice = '';
+          const ready = outcome.every(({ verified }) => verified);
+          usernames = ready ? credentials.map(({ username }) => username) : [];
+          signInCredentials = ready ? credentials : undefined;
+          accountSelectionConfirmed = ready;
+          if (!ready) disconnect();
+          notice = ready ? 'Dedicated accounts created and verified. Continue to Local Sign-In.'
+            : 'Some accounts could not be verified. Review the device results and try again.';
         });
       });
-    }), { disabled: !accounts }));
-    panel.append(provisioning);
+    }), { primary: true, disabled: !completeScope() }));
   }
 
   function codecTargets(panel, connected) {
@@ -1275,6 +1512,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     if (signal.aborted) return;
     sessions = verified ? opened.map(({ session }) => session) : [];
     signInResults = opened.map(({ message }, i) => interrupted.has(i) ? 'Connection was lost. Reconnect and try again.' : message);
+    if (verified && mode === 'cloud') signInCredentials = undefined;
     if (mode === 'local') localScope = verified ? targets : [];
     notice = verified ? 'All selected Codec identities verified.' : 'Resolve the Codec connection issues and retry.';
     failed = !verified;
@@ -1286,6 +1524,24 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const targets = codecTargets(panel, connected);
     if (connected) {
       panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));
+      return;
+    }
+    if (mode === 'cloud' && accountSelectionConfirmed) {
+      const connectWith = (credentials) => {
+        const devices = targets();
+        void run('Connecting to each selected Codec…', (signal) => connectScope(devices, credentials, signal));
+      };
+      if (signInCredentials) {
+        panel.append(el('p', 'Using the account credentials selected in the Local administrator accounts step.', 'field-note'));
+        panel.append(button('Connect and verify serial numbers', () => connectWith(signInCredentials), { primary: true }));
+        panel.append(button('Change account selection', () => {
+          stage = accountCheckStage;
+          render(true);
+        }));
+      } else {
+        const read = credentialsFor(panel, 'Local administrator', usernames, { mode: accountMode });
+        panel.append(button('Connect and verify serial numbers', () => takeCredentials(read, connectWith), { primary: true }));
+      }
       return;
     }
     credentialMode(panel);

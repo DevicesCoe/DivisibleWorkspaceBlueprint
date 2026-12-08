@@ -777,6 +777,107 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
 .device-role-toggle[aria-pressed="true"]::before { content: '✓ '; }
 .device-role-toggle[aria-pressed="true"]:not(:disabled):hover { background: #d3ecde; }
 
+.local-account-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.local-account-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.local-account-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.local-account-device-title { min-width: 0; }
+.local-account-device-title h3 { margin: 2px 0 0; overflow-wrap: anywhere; font-size: 16px; line-height: 1.35; }
+.local-account-role { margin: 0; color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .035em; text-transform: uppercase; }
+.local-account-device-meta { margin: 7px 0 15px; color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.local-account-card h4 { margin: 0 0 7px; font-size: 13px; font-weight: 650; }
+
+.local-account-state, .local-account-user-state {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--base-bg-medium-default);
+  color: var(--base-text-default);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.local-account-state[data-state="ready"], .local-account-user-state[data-active="true"] { background: #e1f3e8; color: #215d3f; }
+.local-account-state[data-state="action-needed"], .local-account-user-state[data-active="false"] { background: #fff0cf; color: #764a09; }
+.local-account-state[data-state="unavailable"] { background: #fbdfe2; color: #8f1f2a; }
+.local-account-warning {
+  padding: 11px 13px;
+  border: 1px solid var(--warning-border-default);
+  border-inline-start-width: 4px;
+  border-radius: 8px;
+  background: var(--warning-bg-medium-default);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.local-account-warning p + p { margin-top: 6px; }
+.local-account-prepared {
+  display: grid;
+  gap: 5px;
+  margin-top: 14px;
+  padding: 13px;
+  border: 1px solid var(--positive-border-strong-default);
+  border-radius: 8px;
+  background: var(--positive-bg-medium-default);
+}
+.local-account-prepared p { margin: 0; color: var(--muted); font-size: 13px; }
+.local-account-prepared button { justify-self: start; margin-top: 5px; }
+
+.password-control { display: grid; min-width: 0; }
+.password-control:has(> .password-generate) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 6px;
+}
+.password-control-field { position: relative; min-width: 0; }
+.password-control-field input { padding-inline-end: 44px; }
+.password-reveal {
+  position: absolute;
+  inset-block-end: 3px;
+  inset-inline-end: 3px;
+  display: grid;
+  width: 38px;
+  min-height: 36px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.password-reveal:hover { background: var(--base-bg-medium-default); }
+:is(.password-reveal, .password-generate) svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.password-generate { display: grid; width: 42px; min-height: 42px; padding: 0; place-items: center; }
+.password-generate svg circle { fill: currentColor; stroke: none; }
+.password-generator-dialog { width: min(490px, calc(100% - 32px)); }
+.password-generator-dialog .field-note { margin: 0; }
+.password-generator-dialog form > button { justify-self: start; }
+
+.local-account-users { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.local-account-user { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 7px; }
+.local-account-user-details { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.local-account-user-details strong { font-size: 14px; font-weight: 600; }
+.local-account-user-role, .local-account-empty, .local-account-message { color: var(--muted); font-size: 13px; line-height: 1.45; }
+.local-account-empty { margin: 0 0 10px; }
+.local-account-card > a { display: inline-block; margin-top: 12px; font-size: 13px; }
+.local-account-message { margin: 10px 0 0; }
+
 @media (max-width: 490px) {
   .device-inventory-columns, .device-inventory-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .device-inventory-count { grid-column: 1 / -1; }
@@ -1012,6 +1113,7 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
 .workflow-architecture { gap: 14px; }
 .architecture-group { min-width: 0; margin: 0; padding: 0; border: 0; }
 .architecture-group legend { padding: 0; margin-bottom: 8px; font-weight: 650; }
+.architecture-group-description { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.45; }
 
 .architecture-segments {
   display: inline-flex;
@@ -1021,6 +1123,17 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
+}
+
+.cloud-account-options .architecture-segments {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 100%;
+}
+.cloud-account-options .architecture-option { justify-content: center; text-align: center; }
+
+@media (max-width: 540px) {
+  .cloud-account-options .architecture-segments { grid-template-columns: minmax(0, 1fr); }
 }
 
 .architecture-cards {
