@@ -1,5 +1,7 @@
-const scopes = ['spark-admin:devices_read', 'spark-admin:devices_write', 'spark:xapi_commands'];
-const accountScopes = ['spark:people_read', 'spark-admin:organizations_read'];
+const scopes = [
+  'spark-admin:devices_read', 'spark-admin:devices_write', 'spark:xapi_commands',
+  'spark:people_read', 'spark-admin:organizations_read',
+];
 const redirectUri = 'http://localhost:5180/';
 const maxLifetime = 3 * 60 * 60 * 1000;
 const storageKey = 'divisible-workspace-blueprint-webex-session';
@@ -99,7 +101,7 @@ export function createWebexSession(clientId, onEnd) {
     return { expiresAt: session.expiresAt, tokenExpiresAt: session.tokenExpiresAt };
   }
 
-  async function signIn({ includeAccountDetails = false } = {}) {
+  async function signIn() {
     if (!configured || attempt) throw new Error('Webex Sign-In is unavailable for this installer address.');
     const popup = window.open('about:blank', '_blank', 'popup,width=560,height=700');
     if (!popup) throw new Error('Allow the Webex sign-in popup and try again.');
@@ -113,7 +115,7 @@ export function createWebexSession(clientId, onEnd) {
       const authorization = new URL('https://webexapis.com/v1/authorize');
       authorization.search = new URLSearchParams({
         client_id: clientId, redirect_uri: redirect.href,
-        scope: (includeAccountDetails ? [...scopes, ...accountScopes] : scopes).join(' '),
+        scope: scopes.join(' '),
         response_type: 'token', state, prompt: 'select_account',
       });
       const result = await new Promise((resolve, reject) => {

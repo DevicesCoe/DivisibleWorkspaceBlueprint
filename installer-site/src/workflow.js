@@ -649,12 +649,12 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     });
   }
 
-  function beginWebexSignIn(includeAccountDetails = true) {
+  function beginWebexSignIn() {
     if (!active || busy) return;
     signingInToWebex = true;
     void run('Waiting for Webex Sign-In…', async () => {
       try {
-        await webex.signIn({ includeAccountDetails });
+        await webex.signIn();
         clearWebexProfile();
         clearScope();
         inventory = undefined;
@@ -679,8 +679,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const controls = el('div', '', 'webex-account-actions');
     const menu = el('details', '', 'webex-account-menu');
     const menuBody = el('div', '', 'webex-account-popover');
-    const authorizeDetails = button('Authorize account details', () => beginWebexSignIn());
-    authorizeDetails.hidden = true;
+    const signInAgain = button('Sign in again', beginWebexSignIn);
+    signInAgain.hidden = true;
     const retryDetails = button('Retry account details', () => {
       clearWebexProfile();
       render();
@@ -732,7 +732,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const sessionDate = expiration(expiry?.expiresAt, fullDate);
     if (tokenTime) field(expiryFields, 'Token expires', tokenTime);
     if (sessionDate && expiry.tokenExpiresAt !== expiry.expiresAt) field(expiryFields, 'Installer session expires', sessionDate);
-    controls.append(authorizeDetails, retryDetails, menu);
+    controls.append(signInAgain, retryDetails, menu);
     panel.append(card);
 
     if (!webexProfile) {
@@ -761,7 +761,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         image.addEventListener('load', () => avatar.replaceChildren(image), { once: true });
         image.src = details.avatar;
       }
-      authorizeDetails.hidden = !details?.needsAuthorization;
+      signInAgain.hidden = !details?.needsAuthorization;
       retryDetails.hidden = Boolean(details && !details.organizationUnavailable);
     });
   }
@@ -769,10 +769,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   function webexStage(panel, requirements) {
     if (!webex.accessToken()) {
       panel.append(el('p', 'Sign in to discover the Codecs in Collaboration Control Hub.'));
-      const signIn = el('div', '', 'actions');
-      signIn.append(button('Sign in to Collaboration Control Hub', () => beginWebexSignIn(), { primary: true, disabled: !webex.configured }));
-      if (webex.configured) signIn.append(button('Sign in for device access only', () => beginWebexSignIn(false)));
-      panel.append(signIn);
+      panel.append(button('Sign in to Collaboration Control Hub', beginWebexSignIn, { primary: true, disabled: !webex.configured }));
       if (!webex.configured) {
         panel.append(el('p', 'This installer address has no Webex integration configured. ' +
           'You can still open Collaboration Control Hub in a separate tab, or restart and choose Local Workflow.'));
