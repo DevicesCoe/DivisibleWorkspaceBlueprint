@@ -459,11 +459,15 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const form = el('form');
     form.method = 'dialog';
     const heading = el('h2', title);
-    const actions = el('div', '', choices ? 'dialog-role-choices' : 'page-actions');
+    const actions = el('div', '', choices?.length > 1 ? 'dialog-role-choices' : 'page-actions');
     const cancel = ['cancel', cancelLabel, false];
     const options = choices ? [...choices, cancel] : [cancel, ['confirm', confirmLabel]];
-    for (const [value, text, primary = true] of options) {
+    for (const [value, text, primary = true, detail] of options) {
       const control = el('button', text, primary ? (danger ? 'restart-confirm' : 'primary') : '');
+      if (detail) {
+        control.classList.add('replacement-option');
+        control.replaceChildren(el('span', text), el('strong', detail));
+      }
       control.value = value;
       control.autofocus = value === 'cancel';
       actions.append(control);
@@ -480,6 +484,16 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }, { once: true });
     root.append(dialog);
     dialog.showModal();
+  }
+
+  function replacementSummary(entries) {
+    const comparison = el('dl', '', 'role-replacement');
+    for (const [label, device] of entries) {
+      const entry = el('div');
+      entry.append(el('dt', label), el('dd', device.name));
+      comparison.append(entry);
+    }
+    return comparison;
   }
 
   function architecture(panel) {
@@ -753,9 +767,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         const details = el('div', '', 'device-inventory-details');
         const title = el('div', '', 'device-inventory-title');
         const status = el('span', device.status, 'device-inventory-status');
-        status.dataset.issues = String(device.status === 'Online with issues');
-        status.dataset.offline = String(device.status === 'Offline');
+        status.dataset.tone = device.status === 'Offline' ? 'negative' : device.status === 'Online with issues' ? 'warning' : 'positive';
         title.append(el('strong', device.name), status);
+        if (!device.compatible) {
+          const incompatible = el('span', 'Incompatible', 'device-inventory-status');
+          incompatible.dataset.tone = 'negative';
+          title.append(incompatible);
+        }
         details.append(title, el('p', [device.product, device.serial, device.ip].filter(Boolean).join(' · '), 'device-inventory-meta'));
         if (device.tags.length) details.append(el('p', device.tags.join(' · '), 'device-inventory-meta'));
         if (!device.compatible) details.append(el('p', 'Not compatible with Divisible Workspace Blueprint', 'device-inventory-meta'));
@@ -783,23 +801,20 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
             if (pressed) assign(slot);
             else if (!full) assign(asPrimary ? 0 : nodes.length + 1);
             else if (asPrimary) {
-              const comparison = el('dl', '', 'primary-replacement');
-              for (const [label, target] of [['Current Primary', selected[0]], ['New Primary', device]]) {
-                const entry = el('div');
-                entry.append(el('dt', label), el('dd', target.name));
-                comparison.append(entry);
-              }
               confirmAction('Replace Primary Codec?', [], () => assign(0), {
-                confirmLabel: 'Replace Primary', content: comparison,
+                confirmLabel: 'Replace Primary',
+                content: replacementSummary([['Current Primary', selected[0]], ['New Primary', device]]),
               });
             } else if (requiredNodes > 1) {
-              confirmAction('Replace a Node?', ['Choose which Node to replace with ' + device.name + '.'],
-                (value) => assign(Number(value)), { choices: selected.slice(1).map((current, i) =>
-                  [String(i + 1), 'Replace ' + role(i + 1) + ' · ' + current.name]) });
+              confirmAction('Replace a Node?', [], (value) => assign(Number(value)), {
+                content: replacementSummary([['New Node', device]]),
+                choices: selected.slice(1).map((current, i) => [String(i + 1), 'Replace ' + role(i + 1), false, current.name]),
+              });
             } else {
-              confirmAction('Replace Node 1?',
-                ['You have ' + selected[1].name + ' selected as Node 1. Make ' + device.name + ' your Node 1 instead?'],
-                () => assign(1), { choices: [['confirm', 'Replace Node 1']] });
+              confirmAction('Replace Node 1?', [], () => assign(1), {
+                content: replacementSummary([['Current Node 1', selected[1]], ['New Node 1', device]]),
+                choices: [['confirm', 'Replace Node 1']],
+              });
             }
           }, { disabled: !device.selectable || (!pressed && duplicate) });
           toggle.className = 'device-role-toggle';

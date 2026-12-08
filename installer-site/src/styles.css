@@ -261,12 +261,16 @@ h1 {
 .workflow-dialog ul { margin-top: 12px; }
 .dialog-role-choices { display: grid; gap: 8px; margin-top: 18px; }
 .dialog-role-choices .primary { text-align: left; overflow-wrap: anywhere; }
-.dialog-role-choices button[value="cancel"] { justify-self: end; }
-.primary-replacement { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block: 16px 0; }
-.primary-replacement > div { min-width: 0; padding: 10px 12px; border-radius: 8px; background: #eef0f3; }
-.primary-replacement > div:last-child { background: #e8f3ff; box-shadow: inset 0 0 0 1px #a4c7ef; }
-.primary-replacement dt { color: var(--muted); font-size: 13px; font-weight: 600; }
-.primary-replacement dd { margin: 5px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.dialog-role-choices:has(.replacement-option) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dialog-role-choices button[value="cancel"] { grid-column: 1 / -1; justify-self: end; }
+.role-replacement { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block: 16px 0; }
+.role-replacement > div, .replacement-option { min-width: 0; padding: 10px 12px; border-radius: 8px; background: #eef0f3; }
+.role-replacement > :last-child { background: #e8f3ff; box-shadow: inset 0 0 0 1px #a4c7ef; }
+.role-replacement > :only-child { grid-column: 1 / -1; }
+.role-replacement dt, .replacement-option span { color: var(--muted); font-size: 13px; font-weight: 600; }
+.role-replacement dd { margin: 5px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.replacement-option { display: grid; align-content: start; gap: 5px; text-align: left; overflow-wrap: anywhere; }
+.replacement-option:hover, .replacement-option:focus-visible { border-color: var(--accent); background: #e8f3ff; }
 #deploy-confirmation .actions { justify-content: flex-end; margin-top: 16px; }
 
 .page-actions {
@@ -628,7 +632,7 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
   border: 1px dashed #aeb9c6;
   color: #495463;
 }
-.device-inventory-row[data-selectable="false"] .device-inventory-status:not([data-offline="true"]) {
+.device-inventory-row[data-selectable="false"] .device-inventory-status:not([data-tone="negative"]) {
   background: var(--base-bg-medium-default);
   color: var(--muted);
 }
@@ -646,8 +650,8 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
   font-weight: 650;
 }
 
-.device-inventory-status[data-issues="true"] { background: #fff0cf; color: #764a09; }
-.device-inventory-status[data-offline="true"] { background: #fbdfe2; color: #8f1f2a; }
+.device-inventory-status[data-tone="warning"] { background: #fff0cf; color: #764a09; }
+.device-inventory-status[data-tone="negative"] { background: #fbdfe2; color: #8f1f2a; }
 .device-role-toggle { min-height: 44px; padding-inline: 6px; }
 .device-role-toggle:disabled { background: var(--control-bg-disabled); }
 .device-role-toggle[aria-pressed="true"] {
