@@ -130,7 +130,7 @@ function optionGroup(title, name, options, selected, { cards = false, onChange }
   const legend = el('legend', title);
   markRequired(legend);
   group.append(legend, choices);
-  for (const { value, name: optionName, badge, description, visual, disabled = false } of options) {
+  for (const { value, name: optionName, badge, description, footnote, visual, disabled = false } of options) {
     const radio = input('radio', value);
     radio.name = name;
     radio.id = name + '-' + value;
@@ -146,12 +146,15 @@ function optionGroup(title, name, options, selected, { cards = false, onChange }
     if (badge) optionTitle.append(el('span', ' ' + badge, 'architecture-option-badge'));
     radio.setAttribute('aria-labelledby', optionTitle.id);
     content.append(optionTitle);
-    if (description) {
-      const detail = el('span', description, 'architecture-option-description');
-      detail.id = radio.id + '-description';
-      radio.setAttribute('aria-describedby', detail.id);
+    const detailIds = [];
+    for (const [kind, text] of [['description', description], ['footnote', footnote]]) {
+      if (!text) continue;
+      const detail = el('span', text, 'architecture-option-' + kind);
+      detail.id = radio.id + '-' + kind;
       content.append(detail);
+      detailIds.push(detail.id);
     }
+    if (detailIds.length) radio.setAttribute('aria-describedby', detailIds.join(' '));
     option.append(radio);
     if (visual) option.append(visual);
     option.append(content);
@@ -579,14 +582,19 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }));
     panel.append(el('p', 'Device Scope: one Primary Codec and ' + (count() === 3 ? 'two Node Codecs.' : 'one Node Codec.'), 'architecture-scope'));
 
-    panel.append(optionGroup('Software Experience', 'software-experience', [
+    const experienceGroup = optionGroup('Software Experience', 'software-experience', [
       {
         value: 'cisco', name: softwareExperiences.cisco.name, visual: platformLogo(softwareExperiences.cisco.logo),
         description: 'Cisco’s native meeting and room controls on RoomOS.',
+        footnote: 'Webex, SIP, and Native Zoom Cross Launch available.',
       },
       {
         value: 'mtr', name: softwareExperiences.mtr.name, badge: 'Future', visual: platformLogo(softwareExperiences.mtr.logo),
         description: 'MTR on Cisco RoomOS.', disabled: true,
+      },
+      {
+        value: 'zoom', name: softwareExperiences.zoom.name, badge: 'Not Planned', visual: platformLogo(softwareExperiences.zoom.logo),
+        description: 'Zoom Rooms as the primary room experience on Cisco RoomOS.', disabled: true,
       },
     ], room.experience, {
       cards: true,
@@ -598,7 +606,9 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         render();
         document.getElementById('software-experience-' + experience)?.focus({ preventScroll: true });
       },
-    }));
+    });
+    experienceGroup.classList.add('architecture-experience-group');
+    panel.append(experienceGroup);
 
     const booking = el('label', '', 'architecture-option architecture-booking');
     const imageFrame = el('span', '', 'architecture-booking-image');
