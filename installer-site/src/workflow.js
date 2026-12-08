@@ -541,6 +541,27 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     return comparison;
   }
 
+  function architectureSummary() {
+    const summary = el('section', '', 'workflow-architecture-summary');
+    const heading = el('h2', 'Selected Room Architecture');
+    heading.id = 'workflow-architecture-summary-title';
+    summary.setAttribute('aria-labelledby', heading.id);
+    const details = el('dl');
+    for (const [title, value] of [
+      ['Blueprint version', releaseTag || 'Pending'],
+      ['Number of rooms', count() === 3 ? 'Three rooms' : 'Two rooms'],
+      ['Software Experience', softwareExperiences[room.experience].name],
+      ['Booking Navigator', room.schedulerPanels ? 'Included' : 'Not included'],
+      ['Catalyst switch', room.switchModel || 'Pending'],
+    ]) {
+      const field = el('div');
+      field.append(el('dt', title), el('dd', value));
+      details.append(field);
+    }
+    summary.append(heading, details);
+    return summary;
+  }
+
   function architecture(panel) {
     const releases = (catalog?.releases ?? []).map(({ tag }, index) => ({
       value: tag, name: tag, badge: index === 0 ? 'Latest' : '',
@@ -991,26 +1012,26 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         const row = el('li', '', 'device-inventory-row');
         const details = el('div', '', 'device-inventory-details');
         const title = el('div', '', 'device-inventory-title');
-        const differentExperience = device.softwareExperience !== room.experience;
+        const zoomRooms = device.softwareExperience === 'zoom';
+        const incompatibleModel = device.softwareExperience === room.experience && !device.compatible;
         const logo = platformLogo(experience.logo, {
-          className: 'device-experience-logo', alt: differentExperience ? '' : experience.name,
+          className: 'device-experience-logo', alt: zoomRooms ? '' : experience.name,
         });
         const status = el('span', device.status, 'device-inventory-status');
         status.dataset.tone = device.status === 'Offline' ? 'negative' : device.status === 'Online with issues' ? 'warning' : 'positive';
         title.append(logo, el('strong', device.name), status);
-        if (differentExperience) {
-          const reason = device.softwareExperience === 'zoom' ? 'Unsupported' : 'Different experience';
-          const platformStatus = el('span', experience.name + ' · ' + reason, 'device-inventory-status');
+        if (zoomRooms) {
+          const platformStatus = el('span', experience.name + ' · Unsupported', 'device-inventory-status');
           platformStatus.dataset.tone = 'negative';
           title.append(platformStatus);
-        } else if (!device.compatible) {
+        } else if (incompatibleModel) {
           const incompatible = el('span', 'Incompatible', 'device-inventory-status');
           incompatible.dataset.tone = 'negative';
           title.append(incompatible);
         }
         details.append(title, el('p', [device.product, device.serial, device.ip].filter(Boolean).join(' · '), 'device-inventory-meta'));
         if (device.tags.length) details.append(el('p', device.tags.join(' · '), 'device-inventory-meta'));
-        if (!differentExperience && !device.compatible) {
+        if (incompatibleModel) {
           details.append(el('p', 'Not compatible with Divisible Workspace Blueprint', 'device-inventory-meta'));
         }
         row.append(details);
@@ -1805,7 +1826,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     heading.tabIndex = -1;
     const header = el('div', '', 'page-heading');
     header.append(heading);
-    root.append(header);
+    root.append(header, architectureSummary());
     renderRail(done);
     renderActions(done);
     if (stage === choiceStage) {

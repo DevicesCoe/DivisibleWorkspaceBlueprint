@@ -564,6 +564,34 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 .workflow-panel > button { justify-self: start; }
 .workflow-panel h2 { margin-top: 8px; }
 
+html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
+
+.workflow-architecture-summary {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.workflow-architecture-summary h2 { margin-bottom: 6px; font-size: 14px; }
+.workflow-architecture-summary dl {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.workflow-architecture-summary dt { color: var(--muted); font-size: 12px; }
+.workflow-architecture-summary dd { margin: 2px 0 0; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+
+@media (max-width: 980px) {
+  html:has(.workflow-architecture-summary) { scroll-padding-top: 160px; }
+  .workflow-architecture-summary dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 .required-marker, .required-field-error, .required-role-missing { color: var(--negative-text-active); }
 .required-marker { font-weight: 700; }
 .required-fields-note { color: var(--muted); font-size: 13px; }
