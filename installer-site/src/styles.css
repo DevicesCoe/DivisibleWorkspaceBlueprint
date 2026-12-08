@@ -259,6 +259,9 @@ h1 {
 #certification-dialog p, #deploy-confirmation p { margin-top: 10px; color: var(--muted); line-height: 1.55; }
 #certification-dialog .page-actions, .workflow-dialog .page-actions { justify-content: flex-end; }
 .workflow-dialog ul { margin-top: 12px; }
+.dialog-role-choices { display: grid; gap: 8px; margin-top: 18px; }
+.dialog-role-choices .primary { text-align: left; overflow-wrap: anywhere; }
+.dialog-role-choices button:not(.primary) { justify-self: end; }
 #deploy-confirmation .actions { justify-content: flex-end; margin-top: 16px; }
 
 .page-actions {
@@ -552,6 +555,24 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 .workflow-panel > button { justify-self: start; }
 .workflow-panel h2 { margin-top: 8px; }
 
+.webex-account-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 14px 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--base-bg-default);
+}
+
+.webex-account-details, .webex-account-fields { display: grid; min-width: 0; gap: 5px; }
+.webex-account-fields > div { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 13px; }
+.webex-account-fields dt { color: var(--muted); font-weight: 600; }
+.webex-account-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.webex-account-actions { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
+
 .device-inventory { display: grid; min-width: 0; gap: 10px; }
 
 .device-inventory-columns, .device-inventory-row {
@@ -593,6 +614,12 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 .device-inventory-row[data-selected="true"] {
   border-color: #79b795;
   background: #f3fbf6;
+}
+
+.device-inventory-row[data-compatible="false"] { background: var(--control-bg-disabled); color: var(--muted); }
+.device-inventory-row[data-compatible="false"] .device-inventory-status {
+  background: var(--base-bg-medium-default);
+  color: var(--muted);
 }
 
 .device-inventory-details { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }

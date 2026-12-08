@@ -4,15 +4,16 @@ import teamsLogo from './assets/microsoft-teams.svg';
 import { checkMacroCapacity } from './capacity.js';
 import { inspectCatalyst, persistCatalyst } from './catalyst.js';
 import { applyCodecCorrections, codecReady, inspectCodec } from './codec-validation.js';
-import { codecModel, normalizeHost, normalizeSerial, openCodecSession } from './device.js';
+import { codecModel, normalizeHost, normalizeSerial, openCodecSession, supportedCodecModels } from './device.js';
 import { deployRoom } from './deploy.js';
 import { observeRoomState, roomStateScenarios } from './deployment-evidence.js';
 import { roomPlan } from './plan.js';
 import { installationGuide, prerequisites, supportedSwitches } from './prerequisites.js';
 import { fetchCatalog, verifyRelease } from './releases.js';
 import { inspectAccounts, provisionAccounts } from './webex/accounts.js';
-import { createWebexApi, hasBlueprintTag } from './webex/api.js';
+import { createWebexApi } from './webex/api.js';
 import { createWebexSession } from './webex/oauth.js';
+import { missingBlueprintTags } from './webex/tags.js';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const homeStage = -2;
@@ -28,7 +29,6 @@ const stageNames = [
   'Room Architecture', 'Webex Sign-In', 'Local administrator accounts', 'Local Sign-In',
   'Component Confirmation', 'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
 ];
-const models = ['Codec EQ', 'Codec Pro', 'Codec Pro G2'];
 const defaultRoom = () => ({
   topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: '',
 });
@@ -180,6 +180,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let releaseTag = '';
   let room = defaultRoom();
   let inventory;
+  let webexProfile;
+  let signingInToWebex = false;
   let localDraft = [];
   let localScope = [];
   let query = '';
@@ -210,6 +212,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     busy?.abort();
     busy = undefined;
     clearScope();
+    clearWebexProfile();
     inventory = undefined;
     if (stage > webexSignInStage) stage = webexSignInStage;
     notice = reason + (testWasRunning ? ' Use the Primary Room Navigator to return the room to Split.' : '');
@@ -279,10 +282,16 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     resetEvidence();
   }
 
+  function clearWebexProfile() {
+    webexProfile?.controller.abort();
+    webexProfile = undefined;
+  }
+
   function resetRoute({ keepWebex = false } = {}) {
     if (keepWebex) webex.cancelSignIn();
     else webex.clear();
     clearScope();
+    clearWebexProfile();
     inventory = undefined;
     query = '';
     mode = undefined;
@@ -385,7 +394,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       cloud && Boolean(webex.accessToken() && completeScope()),
       cloud && Boolean(accounts?.length === count() && accounts.every(({ ready }) => ready)),
       Boolean(sessions.length === count() && sessions.every(Boolean)),
-      devices().length === count() && devices().every(({ model }) => models.includes(model)) &&
+      devices().length === count() && devices().every(({ model }) => supportedCodecModels.includes(model)) &&
         Boolean(confirmations.wiring && confirmations.usb && (!room.schedulerPanels || confirmations.navigator)),
       Boolean(validations?.length === count() && validations.every(codecReady)),
       Boolean(switchSaved),
@@ -438,14 +447,14 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     root.append(cards);
   }
 
-  function confirmAction(title, lines, action, { cancelLabel = 'Cancel', confirmLabel = 'Confirm', danger = false } = {}) {
+  function confirmAction(title, lines, action, { cancelLabel = 'Cancel', confirmLabel = 'Confirm', danger = false, choices } = {}) {
     const dialog = el('dialog', '', 'workflow-dialog');
     const form = el('form');
     form.method = 'dialog';
     const heading = el('h2', title);
-    const actions = el('div', '', 'page-actions');
-    for (const [value, text] of [['cancel', cancelLabel], ['confirm', confirmLabel]]) {
-      const control = el('button', text, value === 'confirm' ? (danger ? 'restart-confirm' : 'primary') : '');
+    const actions = el('div', '', choices ? 'dialog-role-choices' : 'page-actions');
+    for (const [value, text] of [['cancel', cancelLabel], ...(choices ?? [['confirm', confirmLabel]])]) {
+      const control = el('button', text, value === 'cancel' ? '' : (danger ? 'restart-confirm' : 'primary'));
       control.value = value;
       control.autofocus = value === 'cancel';
       actions.append(control);
@@ -458,7 +467,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     dialog.append(form);
     dialog.addEventListener('close', () => {
       dialog.remove();
-      if (active && dialog.returnValue === 'confirm') action();
+      if (active && dialog.returnValue && dialog.returnValue !== 'cancel') action(dialog.returnValue);
     }, { once: true });
     root.append(dialog);
     dialog.showModal();
@@ -581,13 +590,88 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     });
   }
 
+  function beginWebexSignIn(includeAccountDetails = false) {
+    if (!active || busy) return;
+    signingInToWebex = true;
+    void run('Waiting for Webex Sign-In…', async () => {
+      try {
+        await webex.signIn({ includeAccountDetails });
+        clearWebexProfile();
+        clearScope();
+        inventory = undefined;
+        query = '';
+        notice = '';
+      } finally {
+        signingInToWebex = false;
+      }
+    });
+  }
+
+  function webexAccountCard(panel) {
+    const card = el('section', '', 'webex-account-card');
+    card.setAttribute('aria-label', 'Webex account');
+    const account = el('div', '', 'webex-account-details');
+    const heading = el('strong', 'Signed in to Webex');
+    const identity = el('dl', '', 'webex-account-fields');
+    const expiryFields = el('dl', '', 'webex-account-fields');
+    const controls = el('div', '', 'webex-account-actions');
+    const authorizeDetails = button('Authorize account details', () => beginWebexSignIn(true));
+    authorizeDetails.hidden = true;
+    controls.append(authorizeDetails, button('Sign out of Collaboration Control Hub', () => {
+      webex.clear();
+      clearScope();
+      clearWebexProfile();
+      inventory = undefined;
+      query = '';
+      notice = 'Signed out of Collaboration Control Hub.';
+      failed = false;
+      render();
+    }));
+    account.append(heading, identity, expiryFields);
+    card.append(account, controls);
+    panel.append(card);
+
+    function field(list, label, value) {
+      const row = el('div');
+      const data = el('dd');
+      data.append(value);
+      row.append(el('dt', label), data);
+      list.append(row);
+    }
+
+    function expiration(label, timestamp) {
+      if (!Number.isFinite(timestamp)) return;
+      const date = new Date(timestamp);
+      if (Number.isNaN(date.getTime())) return;
+      const time = el('time', date.toLocaleString(undefined, {
+        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+      }));
+      time.dateTime = date.toISOString();
+      field(expiryFields, label, time);
+    }
+
+    const expiry = webex.expiry();
+    expiration('Token expires', expiry?.tokenExpiresAt);
+    if (expiry?.tokenExpiresAt !== expiry?.expiresAt) expiration('Installer session expires', expiry?.expiresAt);
+
+    if (!webexProfile) {
+      const controller = new AbortController();
+      webexProfile = { controller, result: api.accountDetails(controller.signal).catch(() => undefined) };
+    }
+    const { controller, result } = webexProfile;
+    void result.then((details) => {
+      if (controller.signal.aborted || !card.isConnected) return;
+      heading.textContent = details?.name || 'Signed in to Webex';
+      field(identity, 'Email', details?.email || 'Unavailable');
+      field(identity, details?.organization ? 'Organization' : 'Organization ID', details?.organization || details?.orgId || 'Unavailable');
+      authorizeDetails.hidden = Boolean(details?.name && details?.email && details?.organization);
+    });
+  }
+
   function webexStage(panel) {
     if (!webex.accessToken()) {
       panel.append(el('p', 'Sign in to discover the Codecs in Collaboration Control Hub.'));
-      panel.append(button('Sign in to Collaboration Control Hub', () => void run('Waiting for Webex Sign-In…', async () => {
-        await webex.signIn();
-        notice = '';
-      }), { primary: true, disabled: !webex.configured }));
+      panel.append(button('Sign in to Collaboration Control Hub', () => beginWebexSignIn(), { primary: true, disabled: !webex.configured }));
       if (!webex.configured) {
         panel.append(el('p', 'This installer address has no Webex integration configured. ' +
           'You can still open Collaboration Control Hub in a separate tab, or restart and choose Local Workflow.'));
@@ -595,6 +679,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       }
       return;
     }
+    webexAccountCard(panel);
     const note = el('p', 'Make sure your device is registered and online before proceeding. ');
     note.append(link('Collaboration Control Hub', 'https://admin.webex.com'));
     panel.append(note, button(inventory ? 'Refresh Devices' : 'Fetch Devices', () => void run('Reading devices…', async (signal) => {
@@ -608,22 +693,15 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       inventory = next;
       if (changed) clearScope();
       notice = inventory.partial;
-    })), button('Sign out of Collaboration Control Hub', () => {
-      webex.clear();
-      clearScope();
-      inventory = undefined;
-      query = '';
-      notice = 'Signed out of Collaboration Control Hub.';
-      failed = false;
-      render();
-    }));
+    })));
     if (inventory) devicePicker(panel);
   }
 
   function devicePicker(panel) {
-    const available = inventory.devices.filter(({ selectable }) => selectable);
+    const available = inventory.devices.filter((device) => device.available)
+      .sort((left, right) => Number(right.selectable) - Number(left.selectable));
     if (!available.length) {
-      panel.append(el('p', 'No online devices have xAPI access, a management address, and a serial number.'));
+      panel.append(el('p', 'No online video devices have xAPI access, a management address, and a serial number.'));
       return;
     }
 
@@ -636,7 +714,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     columns.setAttribute('aria-live', 'polite');
     columns.append(el('span', 'Device'), primaryCount, nodeCount);
     const rows = el('ul', '', 'device-inventory-rows');
-    rows.setAttribute('aria-label', 'Available devices');
+    rows.setAttribute('aria-label', 'Video devices');
     const empty = el('p', 'No matching devices.', 'device-inventory-meta');
     const tagActions = el('div', '', 'device-tag-actions');
     picker.append(label('Search devices', search), columns, rows, empty, tagActions);
@@ -666,22 +744,42 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         title.append(el('strong', device.name), status);
         details.append(title, el('p', [device.product, device.serial, device.ip].filter(Boolean).join(' · '), 'device-inventory-meta'));
         if (device.tags.length) details.append(el('p', device.tags.join(' · '), 'device-inventory-meta'));
+        if (!device.selectable) details.append(el('p', 'Not compatible with Divisible Workspace Blueprint', 'device-inventory-meta'));
         row.append(details);
+        row.dataset.compatible = String(device.selectable);
 
         const duplicate = selected.some((other) => other && (other.serial === device.serial || other.host === device.host));
         for (const { name, asPrimary, full } of roles) {
           const pressed = asPrimary ? slot === 0 : slot > 0;
           const text = pressed && !asPrimary ? role(slot) : name;
           const toggle = button(text, () => {
-            if (asPrimary) assignments = [pressed ? undefined : device.id, ...nodes];
-            else assignments = [primary, ...(pressed ? nodes.filter((id) => id !== device.id) : [...nodes, device.id])];
-            resetEvidence();
-            showDevices(device.id, name);
-            showSelection();
-            const done = completion();
-            renderRail(done);
-            renderActions(done);
-          }, { disabled: !pressed && (full || duplicate) });
+            function assign(index) {
+              const next = [primary, ...nodes];
+              if (pressed && index > 0) next.splice(index, 1);
+              else next[index] = pressed ? undefined : device.id;
+              assignments = next;
+              resetEvidence();
+              showDevices(device.id, name);
+              showSelection();
+              const done = completion();
+              renderRail(done);
+              renderActions(done);
+            }
+
+            if (pressed) assign(slot);
+            else if (!full) assign(asPrimary ? 0 : nodes.length + 1);
+            else if (!asPrimary && requiredNodes > 1) {
+              confirmAction('Replace a Node?', ['Choose which Node to replace with ' + device.name + '.'],
+                (value) => assign(Number(value)), { choices: selected.slice(1).map((current, i) =>
+                  [String(i + 1), 'Replace ' + role(i + 1) + ' · ' + current.name]) });
+            } else {
+              const index = asPrimary ? 0 : 1;
+              const label = role(index);
+              confirmAction('Replace ' + label + '?',
+                ['You have ' + selected[index].name + ' selected as ' + label + '. Make ' + device.name + ' your ' + label + ' instead?'],
+                () => assign(index), { confirmLabel: 'Replace ' + label });
+            }
+          }, { disabled: !device.selectable || (!pressed && duplicate) });
           toggle.className = 'device-role-toggle';
           toggle.setAttribute('aria-pressed', String(pressed));
           toggle.setAttribute('aria-label', text + ' role for ' + device.name);
@@ -703,16 +801,18 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       primaryCount.textContent = 'Primary ' + Number(Boolean(primary)) + ' of 1';
       nodeCount.textContent = (requiredNodes === 1 ? 'Node ' : 'Nodes ') + nodes.length + ' of ' + requiredNodes;
       tagActions.replaceChildren();
-      cloudScope().forEach((device, i) => {
-        if (!device || hasBlueprintTag(device)) return;
-        const message = el('p', role(i) + ' has no Blueprint tag. ');
-        message.append(button('Add dws tag to ' + device.name, () => void run('Adding the Blueprint tag…', async (signal) => {
-          const updated = await api.addBlueprintTag(device, signal);
+      cloudScope().forEach((device) => {
+        if (!device) return;
+        const missing = missingBlueprintTags(device);
+        if (!missing.length) return;
+        const message = el('p', device.name + ' is missing ' + missing.join(' and ') + '. ');
+        message.append(button('Add DWS tags', () => void run('Adding DWS tags…', async (signal) => {
+          const updated = await api.addBlueprintTags(device, signal);
           signal.throwIfAborted();
           inventory.devices = inventory.devices.map((entry) => entry.id === updated.id ? updated : entry);
           if (!updated.selectable || updated.serial !== device.serial || updated.host !== device.host) clearScope();
-          notice = 'The device tag was verified in Collaboration Control Hub.';
-        }), { disabled: !canWrite() }));
+          notice = 'DWS tags verified in Collaboration Control Hub.';
+        }), { disabled: pagesPreview }));
         tagActions.append(message);
       });
     }
@@ -927,7 +1027,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     for (const { label, href } of [...wiring.links, ...usb.links]) panel.append(link(label, href), el('br'));
     const fields = el('div', '', 'configuration-fields');
     scope().forEach((device, i) => {
-      const model = select([['', 'Select observed equipment model'], ...models], modelChoices[i] ?? '');
+      const model = select([['', 'Select observed equipment model'], ...supportedCodecModels], modelChoices[i] ?? '');
       model.addEventListener('change', () => {
         modelChoices[i] = model.value;
         validations = undefined;
@@ -1369,7 +1469,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const restart = button('Start over', restartInstallation, { danger: true });
     actions.replaceChildren(restart);
     if (stage === choiceStage) return;
-    if (stage === webexSignInStage && busy && !webex.accessToken()) {
+    if (stage === webexSignInStage && busy && signingInToWebex) {
       const cancel = button('Cancel Webex Sign-In', webex.cancelSignIn);
       cancel.disabled = false;
       actions.append(cancel);

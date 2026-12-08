@@ -233,8 +233,13 @@ function peripheralInventory(response) {
   return peripherals;
 }
 
+export const supportedCodecModels = Object.freeze(['Codec EQ', 'Codec Pro', 'Codec Pro G2']);
+
 export function codecModel(platform) {
-  return platform === 'Room Kit EQ' ? 'Codec EQ' : platform;
+  if (typeof platform !== 'string') return platform;
+  const name = platform.trim().replace(/^(?:Cisco\s+)?(?:Webex\s+)?/i, '').replace(/\s+/g, ' ').toLowerCase();
+  if (name === 'room kit eq') return 'Codec EQ';
+  return supportedCodecModels.find((model) => model.toLowerCase() === name) ?? platform;
 }
 
 function versionAtLeast(value, minimumMajor, minimumMinor, prefix = '') {
@@ -248,8 +253,7 @@ function versionAtLeast(value, minimumMajor, minimumMinor, prefix = '') {
 
 function platformIssues(codec) {
   const issues = [];
-  const supported = ['Codec Pro', 'Codec Pro G2', 'Codec EQ'];
-  if (codec.platform && !supported.includes(codecModel(codec.platform))) {
+  if (codec.platform && !supportedCodecModels.includes(codecModel(codec.platform))) {
     issues.push(codec.platform + ' is outside the Blueprint’s supported codec models.');
   }
   if (roomOsCompatible(codec.roomOs) === false) {

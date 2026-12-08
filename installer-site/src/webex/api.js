@@ -1,13 +1,9 @@
-import { normalizeHost, normalizeSerial } from '../device.js';
+import { codecModel, normalizeHost, normalizeSerial, supportedCodecModels } from '../device.js';
+import { missingBlueprintTags } from './tags.js';
 
 const base = new URL('https://webexapis.com/v1/');
-const knownTags = new Set(['dws', 'dws_blueprint', 'divisible_workspace_blueprint']);
 const text = (value) => typeof value === 'string' ? value.trim() : '';
 const texts = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [];
-
-export function hasBlueprintTag(device) {
-  return device.tags.some((tag) => knownTags.has(tag.trim().toLowerCase()));
-}
 
 function deviceRecord(record) {
   const id = text(record?.id);
@@ -20,12 +16,15 @@ function deviceRecord(record) {
   try { host = normalizeHost(ip); } catch { /* No usable management address. */ }
   const name = text(record.displayName) || serial || 'Unnamed Codec';
   const product = text(record.product);
+  const type = text(record.type).toLowerCase();
+  const compatible = supportedCodecModels.includes(codecModel(product));
   const tags = texts(record.tags);
   const xapi = permissions.some((permission) => ['xapi', 'xapi:all'].includes(permission.toLowerCase()));
   const connection = status.toLowerCase().replace(/[-_\s]+/g, '');
   const online = ['connected', 'connectedwithissues', 'issues', 'online', 'onlinewithissues'].includes(connection);
-  return { id, serial, status, ip, host, name, product, tags, xapi, online,
-    selectable: Boolean(online && xapi && host && serial) };
+  const video = type === 'roomdesk' || (!type && compatible);
+  const available = Boolean(video && online && xapi && host && serial);
+  return { id, serial, status, ip, host, name, product, tags, available, selectable: available && compatible };
 }
 
 function nextPage(link, current) {
@@ -100,6 +99,21 @@ export function createWebexApi(session, { local = false } = {}) {
     return data.result;
   }
 
+  async function accountDetails(signal) {
+    const person = await (await request('people/me', { signal })).json();
+    const orgId = text(person?.orgId);
+    let organization = '';
+    if (orgId) {
+      try {
+        const details = await (await request('organizations/' + encodeURIComponent(orgId), { signal })).json();
+        if (details?.id === orgId) organization = text(details.displayName);
+      } catch {
+        signal.throwIfAborted();
+      }
+    }
+    return { name: text(person?.displayName), email: texts(person?.emails).map(text).find(Boolean), orgId, organization };
+  }
+
   async function deviceDetails(id, signal) {
     const path = 'devices/' + encodeURIComponent(id);
     const current = deviceRecord(await (await request(path, { signal })).json());
@@ -107,19 +121,23 @@ export function createWebexApi(session, { local = false } = {}) {
     return current;
   }
 
-  async function addBlueprintTag(device, signal) {
+  async function addBlueprintTags(device, signal) {
     const current = await deviceDetails(device.id, signal);
+    if (!current.selectable || current.serial !== device.serial || current.host !== device.host) {
+      throw new Error('The selected device changed. Refresh Devices and check it again.');
+    }
     const path = 'devices/' + encodeURIComponent(device.id);
-    if (hasBlueprintTag(current)) return current;
+    const missing = missingBlueprintTags(current);
+    if (!missing.length) return current;
     await request(path, { method: 'PATCH', signal, body: [{
-      op: 'add', path: 'tags', value: ['dws'],
+      op: 'add', path: 'tags', value: missing,
     }] });
     const updated = await deviceDetails(device.id, signal);
-    if (!updated || !hasBlueprintTag(updated) || !current.tags.every((tag) => updated.tags.includes(tag))) {
-      throw new Error('Webex did not confirm that the tag was added and existing tags were retained.');
+    if (missingBlueprintTags(updated).length || !current.tags.every((tag) => updated.tags.includes(tag))) {
+      throw new Error('Webex did not confirm that the DWS tags were added and existing tags were retained.');
     }
     return updated;
   }
 
-  return { inventory, command, deviceDetails, addBlueprintTag };
+  return { inventory, command, deviceDetails, addBlueprintTags, accountDetails };
 }

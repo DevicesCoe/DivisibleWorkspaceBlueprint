@@ -1,7 +1,10 @@
+import { blueprintTags } from '../src/webex/tags.js';
+
 const installer = new URL('http://localhost:5180/');
 const webex = new URL('https://webexapis.com');
 const apiPrefix = '/webex/api';
 const devicePath = /^\/v1\/devices\/[a-z0-9_-]+(?:%3d|=){0,2}$/i;
+const organizationPath = /^\/v1\/organizations\/[a-z0-9_-]+(?:%3d|=){0,2}$/i;
 const accountCommand = /^\/v1\/xapi\/command\/UserManagement\.User\.(List|Add)$/;
 
 async function readWebexBody(request) {
@@ -17,6 +20,7 @@ async function readWebexBody(request) {
 
 function mediaTypeFor(method, path, search) {
   if (method === 'GET' && (path === '/v1/devices' || (!search && devicePath.test(path)))) return '';
+  if (method === 'GET' && !search && (path === '/v1/people/me' || organizationPath.test(path))) return '';
   if (!search && method === 'PATCH' && devicePath.test(path)) return 'application/json-patch+json';
   if (!search && method === 'POST' && accountCommand.test(path)) return 'application/json';
   return null;
@@ -49,11 +53,16 @@ async function relay(request, response, resource) {
     try {
       const data = await readWebexBody(request);
       if (!data || typeof data !== 'object') return reply(response, 400);
-      if (request.method === 'PATCH' && (
-        !Array.isArray(data) || data.length !== 1 || data[0]?.op !== 'add' || data[0]?.path !== 'tags' ||
-        !Array.isArray(data[0]?.value) || data[0].value.length !== 1 || data[0].value[0] !== 'dws'
-      )) return reply(response, 400);
-      body = JSON.stringify(data);
+      if (request.method === 'PATCH') {
+        const patch = Array.isArray(data) && data.length === 1 && data[0];
+        const value = patch?.value;
+        if (patch?.op !== 'add' || patch.path !== 'tags' || !Array.isArray(value) ||
+            !value.length || value.length > blueprintTags.length || new Set(value).size !== value.length ||
+            value.some((tag) => !blueprintTags.includes(tag))) return reply(response, 400);
+        body = JSON.stringify([{ op: 'add', path: 'tags', value }]);
+      } else {
+        body = JSON.stringify(data);
+      }
     } catch {
       return reply(response, 400);
     }

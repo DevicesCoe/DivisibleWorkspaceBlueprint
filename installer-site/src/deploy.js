@@ -1,4 +1,4 @@
-import { codecModel, normalizeSerial, primaryCompatibilityIssues } from './device.js';
+import { codecModel, normalizeSerial, primaryCompatibilityIssues, supportedCodecModels } from './device.js';
 import { baselineEvidence, supportedSwitches } from './prerequisites.js';
 import { roomPlan } from './plan.js';
 import { initializationEvidence, nextLogOffset } from './deployment-evidence.js';
@@ -76,7 +76,7 @@ function verifyObservation(target, observed, threeWay, index) {
   }
   const compatible = primaryCompatibilityIssues(index ? { ...observed, avIntegrator: null } : observed);
   if (compatible.length) throw new DeploymentError(compatible.join(' '));
-  if (!['Codec Pro', 'Codec Pro G2', 'Codec EQ'].includes(codecModel(observed.platform)) ||
+  if (!supportedCodecModels.includes(codecModel(observed.platform)) ||
       !/^(?:(?:room\s*os|ce)\s*)?\d+\.\d+/i.test(observed.roomOs ?? '') || !observed.macros || !observed.peripherals) {
     throw new DeploymentError('The codec did not report its hardware, RoomOS or inventory. Check device access and retry.');
   }

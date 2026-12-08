@@ -1,4 +1,5 @@
 const scopes = ['spark-admin:devices_read', 'spark-admin:devices_write', 'spark:xapi_commands'];
+const accountScopes = ['spark:people_read', 'spark-admin:organizations_read'];
 const redirectUri = 'http://localhost:5180/';
 const maxLifetime = 3 * 60 * 60 * 1000;
 const storageKey = 'divisible-workspace-blueprint-webex-session';
@@ -93,7 +94,12 @@ export function createWebexSession(clientId, onEnd) {
     return session?.token;
   }
 
-  async function signIn() {
+  function expiry() {
+    if (!accessToken()) return undefined;
+    return { expiresAt: session.expiresAt, tokenExpiresAt: session.tokenExpiresAt };
+  }
+
+  async function signIn({ includeAccountDetails = false } = {}) {
     if (!configured || attempt) throw new Error('Webex Sign-In is unavailable for this installer address.');
     const popup = window.open('about:blank', '_blank', 'popup,width=560,height=700');
     if (!popup) throw new Error('Allow the Webex sign-in popup and try again.');
@@ -106,7 +112,8 @@ export function createWebexSession(clientId, onEnd) {
     try {
       const authorization = new URL('https://webexapis.com/v1/authorize');
       authorization.search = new URLSearchParams({
-        client_id: clientId, redirect_uri: redirect.href, scope: scopes.join(' '),
+        client_id: clientId, redirect_uri: redirect.href,
+        scope: (includeAccountDetails ? [...scopes, ...accountScopes] : scopes).join(' '),
         response_type: 'token', state, prompt: 'select_account',
       });
       const result = await new Promise((resolve, reject) => {
@@ -143,7 +150,9 @@ export function createWebexSession(clientId, onEnd) {
           !Number.isFinite(result.expiresIn) || result.expiresIn <= 0) {
         throw new Error('Webex did not return an active session.');
       }
-      session = { clientId, token: result.token, expiresAt: Date.now() + Math.min(maxLifetime, result.expiresIn * 1000) };
+      const startedAt = Date.now();
+      const tokenExpiresAt = startedAt + result.expiresIn * 1000;
+      session = { clientId, token: result.token, expiresAt: Math.min(startedAt + maxLifetime, tokenExpiresAt), tokenExpiresAt };
       saveSession(session);
       scheduleExpiry();
     } finally {
@@ -152,5 +161,5 @@ export function createWebexSession(clientId, onEnd) {
       attempt = undefined;
     }
   }
-  return { configured, accessToken, signIn, cancelSignIn, clear };
+  return { configured, accessToken, expiry, signIn, cancelSignIn, clear };
 }

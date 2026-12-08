@@ -32,12 +32,14 @@ The progress rail shows your current step. Use **Continue** to advance. To chang
 Register a temporary Webex integration named **Divisible Workspace Blueprint Installer (Local Test)** with these scopes.
 
 - `spark-admin:devices_read` for device inventory and details.
-- `spark-admin:devices_write` for applying the `dws` tag when requested.
+- `spark-admin:devices_write` for applying the `divisible_workspace_blueprint` and `dws` tags when requested.
 - `spark:xapi_commands` for checking local administrator accounts and creating them when requested.
 
 Register `http://localhost:5180/` as the exact redirect URI, including the trailing slash. The installer uses the Client ID for the Webex implicit flow. The token persists across reloads of the installer tab in `sessionStorage`. It expires after up to three hours or when Webex expires it, whichever is sooner. Signing out, starting over, finishing, or choosing Local Workflow clears the Cloud Workflow session.
 
 For localhost, copy `.env.local.example` to the Git-ignored `.env.local` and set `VITE_WEBEX_CLIENT_ID` there. Restart `npm run dev` or `npm run dev:releases`, open `http://localhost:5180/`, and choose Cloud Workflow. Webex blocks direct browser API calls from localhost, so the dev server forwards the installer's supported device API requests.
+
+To display the signed-in user's name, email, and organization name, add `spark:people_read` and `spark-admin:organizations_read` to the integration. Then choose **Authorize account details** in the Webex account card and complete authorization. The card shows token expiry as returned by Webex and the installer session expiry when it ends sooner.
 
 ## Build from published releases
 
