@@ -725,7 +725,7 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 
 .device-inventory-details { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .device-inventory-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.device-experience-logo { display: block; flex: none; width: 28px; height: 22px; object-fit: contain; }
+.device-experience-logo { display: block; flex: none; width: 36px; height: 22px; object-fit: contain; }
 .device-inventory-meta { color: var(--muted); font-size: 13px; line-height: 1.4; }
 
 .device-inventory-status {

@@ -8,6 +8,7 @@ const softwareExperienceByPlatform = new Map([
   ['cisco', 'cisco'],
   ['microsoftteamsroom', 'mtr'],
   ['microsoftteamsrooms', 'mtr'],
+  ['zoomrooms', 'zoom'],
 ]);
 
 function avatarUrl(value) {
@@ -41,10 +42,11 @@ function deviceRecord(record) {
   const offline = connection.startsWith('offline') || connection === 'disconnected';
   const status = hasIssues ? 'Online with issues' : online ? 'Online' : offline ? 'Offline' : 'Status unknown';
   const video = type === 'roomdesk' || (!type && compatible);
-  const visible = Boolean(video && xapi && host && serial);
+  const hasManagementAccess = Boolean(xapi && host && serial);
+  const supportedExperience = softwareExperience === 'cisco' || softwareExperience === 'mtr';
   return {
-    id, serial, status, ip, host, name, product, tags, softwareExperience, visible, compatible,
-    selectable: visible && online && compatible,
+    id, serial, status, ip, host, name, product, tags, softwareExperience, video, hasManagementAccess, compatible,
+    selectable: video && hasManagementAccess && online && compatible && supportedExperience,
   };
 }
 
@@ -115,7 +117,9 @@ export function createWebexApi(session, { local = false } = {}) {
       }
     }
     const devices = [...records.values()]
-      .filter((device) => device.softwareExperience && device.softwareExperience === softwareExperience)
+      .filter((device) => device.video && device.softwareExperience &&
+        (device.softwareExperience !== softwareExperience || device.hasManagementAccess))
+      .map((device) => ({ ...device, selectable: device.selectable && device.softwareExperience === softwareExperience }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return { devices, partial };
   }

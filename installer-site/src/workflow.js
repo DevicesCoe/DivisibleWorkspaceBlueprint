@@ -1,6 +1,7 @@
 import ciscoLogo from './assets/cisco-logo.png';
 import bookingNavigatorImage from './assets/cisco-room-navigator-wall.png';
 import teamsLogo from './assets/microsoft-teams.svg';
+import zoomLogo from './assets/zoom-logo.png';
 import { checkMacroCapacity } from './capacity.js';
 import { inspectCatalyst, persistCatalyst } from './catalyst.js';
 import { applyCodecCorrections, codecReady, inspectCodec } from './codec-validation.js';
@@ -34,6 +35,7 @@ const stageNames = [
 const softwareExperiences = {
   cisco: { name: 'Cisco Rooms', logo: ciscoLogo },
   mtr: { name: 'Microsoft Teams Rooms', logo: teamsLogo },
+  zoom: { name: 'Zoom Rooms', logo: zoomLogo },
 };
 const defaultRoom = () => ({
   topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: '',
@@ -927,17 +929,16 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   }
 
   function devicePicker(panel, requirements) {
-    const visible = inventory.devices.filter((device) => device.visible)
+    const visible = [...inventory.devices]
       .sort((left, right) => Number(right.selectable) - Number(left.selectable) || Number(right.compatible) - Number(left.compatible));
     if (!visible.length) {
-      panel.append(el('p', 'No video devices match ' + softwareExperiences[room.experience].name +
-        ' with xAPI access, a management address, and a serial number.'));
+      panel.append(el('p', 'No video devices found. Check device registration and xAPI access in Collaboration Control Hub.'));
       return;
     }
 
     const search = input('search', query);
     const searchField = el('div', '', 'device-search');
-    const searchHint = el('p', 'Search by name, model, IP address, serial number, or tag.', 'device-inventory-meta');
+    const searchHint = el('p', 'Search by name, model, Software Experience, IP address, serial number, or tag.', 'device-inventory-meta');
     searchHint.id = 'device-search-hint';
     search.setAttribute('aria-describedby', searchHint.id);
     searchField.append(label('Search devices', search), searchHint);
@@ -973,25 +974,35 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       let nextFocus;
       for (const device of visible) {
         const slot = assignments.indexOf(device.id);
-        const searchText = [device.name, device.product, device.serial, device.ip, ...device.tags].join(' ').toLowerCase();
+        const experience = softwareExperiences[device.softwareExperience];
+        const searchText = [device.name, experience.name, device.product, device.serial, device.ip, ...device.tags].join(' ').toLowerCase();
         if (slot === -1 && !searchText.includes(term)) continue;
 
         const row = el('li', '', 'device-inventory-row');
         const details = el('div', '', 'device-inventory-details');
         const title = el('div', '', 'device-inventory-title');
-        const experience = softwareExperiences[device.softwareExperience];
-        const logo = platformLogo(experience.logo, { className: 'device-experience-logo', alt: experience.name });
+        const differentExperience = device.softwareExperience !== room.experience;
+        const logo = platformLogo(experience.logo, {
+          className: 'device-experience-logo', alt: differentExperience ? '' : experience.name,
+        });
         const status = el('span', device.status, 'device-inventory-status');
         status.dataset.tone = device.status === 'Offline' ? 'negative' : device.status === 'Online with issues' ? 'warning' : 'positive';
         title.append(logo, el('strong', device.name), status);
-        if (!device.compatible) {
+        if (differentExperience) {
+          const reason = device.softwareExperience === 'zoom' ? 'Unsupported' : 'Different experience';
+          const platformStatus = el('span', experience.name + ' · ' + reason, 'device-inventory-status');
+          platformStatus.dataset.tone = 'negative';
+          title.append(platformStatus);
+        } else if (!device.compatible) {
           const incompatible = el('span', 'Incompatible', 'device-inventory-status');
           incompatible.dataset.tone = 'negative';
           title.append(incompatible);
         }
         details.append(title, el('p', [device.product, device.serial, device.ip].filter(Boolean).join(' · '), 'device-inventory-meta'));
         if (device.tags.length) details.append(el('p', device.tags.join(' · '), 'device-inventory-meta'));
-        if (!device.compatible) details.append(el('p', 'Not compatible with Divisible Workspace Blueprint', 'device-inventory-meta'));
+        if (!differentExperience && !device.compatible) {
+          details.append(el('p', 'Not compatible with Divisible Workspace Blueprint', 'device-inventory-meta'));
+        }
         row.append(details);
         row.dataset.selectable = String(device.selectable);
 
@@ -1001,7 +1012,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
           const text = pressed && !asPrimary ? role(slot) : name;
           const toggle = button(text, () => {
             function assign(index) {
-              if (!webexDevicesReady) return;
+              if (!webexDevicesReady || !device.selectable) return;
               const next = [primary, ...nodes];
               if (pressed && index > 0) next.splice(index, 1);
               else next[index] = pressed ? undefined : device.id;
