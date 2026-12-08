@@ -66,7 +66,7 @@ export function createWebexApi(session, { local = false } = {}) {
     });
     if (response.status === 401) session.clear('Webex access expired or was revoked. Sign in again.');
     if (!response.ok) {
-      if (response.status === 403) throw new Error('Webex did not grant permission for this operation.');
+      if (response.status === 403) throw new Error('Webex did not grant permission for this operation.', { cause: 403 });
       if (response.status === 429) throw new Error('Webex is limiting requests. Wait before retrying.');
       if (response.status === 401) throw new Error('Sign in to Webex again.');
       throw new Error('Webex could not complete the operation.');
@@ -112,20 +112,32 @@ export function createWebexApi(session, { local = false } = {}) {
   }
 
   async function accountDetails(signal) {
-    const person = await (await request('people/me', { signal })).json();
+    let person;
+    try {
+      person = await (await request('people/me', { signal })).json();
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error?.cause === 403) return { needsAuthorization: true };
+      throw error;
+    }
     const orgId = text(person?.orgId);
     let organization = '';
+    let needsAuthorization = false;
+    let organizationUnavailable = false;
     if (orgId) {
       try {
         const details = await (await request('organizations/' + encodeURIComponent(orgId), { signal })).json();
         if (details?.id === orgId) organization = text(details.displayName);
-      } catch {
+        organizationUnavailable = !organization;
+      } catch (error) {
         signal.throwIfAborted();
+        needsAuthorization = error?.cause === 403;
+        organizationUnavailable = !needsAuthorization;
       }
     }
     return {
       name: text(person?.displayName), email: texts(person?.emails).map(text).find(Boolean), orgId, organization,
-      avatar: avatarUrl(person?.avatar),
+      avatar: avatarUrl(person?.avatar), needsAuthorization, organizationUnavailable,
     };
   }
 

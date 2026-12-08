@@ -39,7 +39,7 @@ Register `http://localhost:5180/` as the exact redirect URI, including the trail
 
 For localhost, copy `.env.local.example` to the Git-ignored `.env.local` and set `VITE_WEBEX_CLIENT_ID` there. Restart `npm run dev` or `npm run dev:releases`, open `http://localhost:5180/`, and choose Cloud Workflow. Webex blocks direct browser API calls from localhost, so the dev server forwards the installer's supported device API requests.
 
-To display the signed-in user's name, email, organization name, and available Webex profile photo, add `spark:people_read` and `spark-admin:organizations_read` to the integration. Open **Account**, choose **Authorize account details**, and complete authorization. The account bar shows when the installer session expires. Open **Account** for the exact expiry times and sign-out.
+Standard Webex sign-in requests `spark:people_read` and `spark-admin:organizations_read` to display the user's name, email, organization name, and available profile photo. Add both scopes to the integration for this sign-in option. **Sign in for device access only** uses the three device scopes. When the current session needs account permissions, **Authorize account details** appears directly on the account bar. Open **Account** for the exact expiry times and sign-out.
 
 ## Build from published releases
 
