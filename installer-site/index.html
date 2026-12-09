@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="description" content="Prepare a Divisible Workspace Blueprint installation, check your Primary Codec, and verify the release.">
+    <link rel="icon" type="image/png" sizes="256x256" href="./src/site-icon.png">
+    <title>Divisible Workspace Blueprint Installer</title>
+  </head>
+  <body class="installer-shell">
+    <a class="skip-link" href="#main">Skip to setup</a>
+    <aside class="installation-rail">
+      <header class="rail-brand">
+        <img class="room-mark" src="./src/site-icon.png" width="22" height="22" alt="">
+        <span>Divisible Workspace Blueprint</span>
+      </header>
+      <nav id="home-step" class="installation-steps workflow-rail" aria-label="Installation progress">
+        <ol class="workflow-track">
+          <li class="workflow-rail-step" aria-current="step">
+            <span class="workflow-step-row"><span class="workflow-step-marker" aria-hidden="true">•</span><span>Home</span></span>
+          </li>
+        </ol>
+      </nav>
+      <nav id="preview-steps" class="installation-steps" aria-label="Installation progress" hidden>
+        <ol>
+          <li aria-current="step">
+            <button type="button" data-step="home" disabled><span class="step-number" aria-hidden="true">1</span>Home</button>
+          </li>
+          <li>
+            <button type="button" data-step="prerequisites" disabled><span class="step-number" aria-hidden="true">2</span>Prerequisites</button>
+          </li>
+          <li>
+            <button type="button" data-step="configuration" disabled><span class="step-number" aria-hidden="true">3</span>Configuration</button>
+          </li>
+          <li>
+            <button type="button" data-step="deployment" disabled><span class="step-number" aria-hidden="true">4</span>Review and deploy</button>
+          </li>
+        </ol>
+      </nav>
+      <nav id="workflow-steps" class="installation-steps workflow-rail" aria-label="Installation progress" hidden></nav>
+    </aside>
+
+    <main id="main" class="frame" tabindex="-1">
+      <section class="installer-page home-page" data-page="home" aria-labelledby="home-heading">
+        <div class="page-heading">
+          <h1 id="home-heading" tabindex="-1">Divisible Workspace Blueprint Installer</h1>
+          <p id="pages-preview-note" class="status" hidden>Read-only preview. You can inspect the Codecs and Catalyst switch. Use the on-device Setup Wizard to install while web deployment is being validated.</p>
+          <p>Set up a Two Way or Three Way room with the Divisible Workspace Blueprint. Start with Collaboration Control Hub or sign in directly to the Codecs on your local network.</p>
+        </div>
+
+        <div class="panel home-panel">
+          <h2>Before you start</h2>
+          <ul class="home-list">
+            <li>Have the room wiring and switch details on hand.</li>
+            <li>Have local administrator access to each Codec. For local setup, gather each Codec’s address and serial number.</li>
+            <li>Use a computer that can reach the codecs on their management network.</li>
+          </ul>
+          <p class="home-wizard">You can also install the Blueprint through the on-device Setup Wizard.</p>
+          <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint#installation-top"
+            target="_blank" rel="noopener noreferrer">Blueprint installation guides</a>
+        </div>
+        <section class="panel readme-panel">
+          <div class="panel-heading">
+            <h2 id="readme-title">Blueprint README</h2>
+            <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/blob/main/README.md"
+              target="_blank" rel="noopener noreferrer">View source on GitHub</a>
+          </div>
+          <div id="readme-content" class="readme-content" role="region" aria-labelledby="readme-title" tabindex="0">Loading the Blueprint README…</div>
+        </section>
+      </section>
+
+      <section class="installer-page" data-page="prerequisites" aria-labelledby="prerequisite-heading" hidden>
+        <div class="page-heading">
+          <h1 id="prerequisite-heading" tabindex="-1">Prerequisites</h1>
+          <p>Review each statement and check it when you can certify it is true. Certify all applicable prerequisites before continuing.</p>
+        </div>
+
+        <div class="prerequisite-layout">
+          <aside id="prerequisite-warning" class="prerequisite-notice" aria-label="Before you install">
+            <strong>Complete these checks before installing</strong>
+            <p>Missing wiring, switch configuration, or codec settings can stop installation or leave the rooms unable to operate together.</p>
+            <p id="warning-progress"></p>
+          </aside>
+          <div class="panel checklist-panel">
+            <section class="prerequisite-release" aria-labelledby="release-heading">
+              <div class="panel-heading">
+                <div>
+                  <h2 id="release-heading">Blueprint release</h2>
+                  <p>Choose a release before certifying the checklist.</p>
+                </div>
+              </div>
+              <label id="release-field" hidden>
+                <span>Release version</span>
+                <select id="release" aria-describedby="release-status"></select>
+              </label>
+              <p id="release-status" class="status" role="status" aria-live="polite">Loading the release catalog…</p>
+              <ul id="release-files" class="release-files" hidden></ul>
+            </section>
+
+            <fieldset class="room-details">
+              <legend>Room details</legend>
+              <label>
+                <span>Room topology</span>
+                <select id="topology">
+                  <option value="two-way">Two Way</option>
+                  <option value="three-way">Three Way</option>
+                </select>
+              </label>
+              <label>
+                <span>Registration</span>
+                <select id="registration">
+                  <option value="cloud">Cloud or Hybrid</option>
+                  <option value="premise">On-premise</option>
+                </select>
+              </label>
+              <label>
+                <span>Catalyst switch</span>
+                <select id="switch-model">
+                  <option value="">Select the switch model</option>
+                </select>
+              </label>
+              <label class="scheduler-toggle">
+                <input id="scheduler-panels" type="checkbox">
+                <span>This room has Scheduler Panels</span>
+              </label>
+            </fieldset>
+
+            <div class="panel-heading checklist-heading">
+              <div>
+                <h2>Certify each prerequisite</h2>
+                <p>Reference links open in a new tab.</p>
+                <p id="installation-guide"></p>
+              </div>
+              <span id="progress" class="progress-label" role="status" aria-live="polite"></span>
+            </div>
+            <ul class="checklist" id="checklist"></ul>
+            <p id="prerequisite-feedback" class="status" role="alert" tabindex="-1" hidden></p>
+            <div class="page-actions">
+              <button type="button" data-back>Back</button>
+              <button type="button" class="primary" data-next>Continue to configuration</button>
+            </div>
+          </div>
+        </div>
+        <dialog id="certification-dialog" aria-labelledby="certification-heading" aria-describedby="certification-description">
+          <form method="dialog">
+            <h2 id="certification-heading">Confirm your prerequisite certifications</h2>
+            <p id="certification-description">By continuing, you certify that every checked statement is accurate and true for this room and release <strong id="certification-release"></strong>. Incomplete or inaccurate prerequisites can prevent a successful installation.</p>
+            <div class="page-actions">
+              <button value="cancel" autofocus>Review checklist</button>
+              <button value="certify" class="primary">Certify and continue</button>
+            </div>
+          </form>
+        </dialog>
+      </section>
+
+      <section class="installer-page" data-page="configuration" aria-labelledby="configuration-heading" hidden>
+        <div class="page-heading">
+          <h1 id="configuration-heading" tabindex="-1">Configuration</h1>
+          <p>Verify the Primary Codec and discover its hardware before entering room settings.</p>
+          <p id="configuration-release"></p>
+        </div>
+
+        <section class="panel codec-preflight" aria-labelledby="codec-heading">
+          <div class="panel-heading">
+            <div>
+              <h2 id="codec-heading" tabindex="-1">Primary Codec</h2>
+              <p>Sign in for read-only identity, readiness, and peripheral checks.</p>
+            </div>
+          </div>
+          <form id="codec-form" autocomplete="off">
+            <div class="configuration-fields">
+              <label>
+                <span>Hostname or IP address</span>
+                <input id="codec-host" type="text" placeholder="codec.example.com" spellcheck="false" autocapitalize="none" required>
+              </label>
+              <label>
+                <span>Expected serial number</span>
+                <input id="codec-serial" type="text" placeholder="Serial from the device or inventory" spellcheck="false" autocapitalize="characters" required>
+              </label>
+              <label>
+                <span>Administrator username</span>
+                <input id="codec-user" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+              </label>
+              <label>
+                <span>Password</span>
+                <input id="codec-password" type="password" autocomplete="off" required>
+              </label>
+            </div>
+            <div class="actions">
+              <button id="connect" class="primary" type="submit">Connect and verify</button>
+              <button id="disconnect" type="button" hidden>Disconnect</button>
+              <button id="certificate" class="link-button" type="button">Open codec Web UI</button>
+            </div>
+            <p id="codec-status" class="status" role="status" aria-live="polite" hidden></p>
+          </form>
+          <div id="codec-details" hidden>
+            <dl id="codec-observations" class="review-list"></dl>
+            <p id="codec-issues" class="status" role="status" aria-live="polite" hidden></p>
+            <details open>
+              <summary>Discovered hardware</summary>
+              <div id="codec-hardware"></div>
+            </details>
+            <details>
+              <summary>Installed macros</summary>
+              <div id="codec-macros"></div>
+            </details>
+          </div>
+        </section>
+
+        <form id="room-configuration" class="panel configuration-settings" autocomplete="off" novalidate hidden>
+          <div class="panel-heading">
+            <div>
+              <h2>Room settings</h2>
+              <p id="configuration-room"></p>
+            </div>
+          </div>
+          <div class="configuration-fields">
+            <label>
+              <span>Default camera automation</span>
+              <select id="camera-automation">
+                <option>On</option>
+                <option>Off</option>
+              </select>
+            </label>
+            <label>
+              <span>Presenter microphone</span>
+              <select id="presenter-mic" required>
+                <option value="">Select the presenter microphone</option>
+              </select>
+            </label>
+            <label class="scheduler-toggle">
+              <input id="audio-ducking" type="checkbox">
+              <span>Enable automatic microphone ducking for USB or analog audio</span>
+            </label>
+          </div>
+          <div id="node-settings"></div>
+          <fieldset class="codec-settings">
+            <legend>Runtime credentials</legend>
+            <p class="field-note">Use the same local administrator account on all Node Codecs. The switch account must have access to RESTCONF.</p>
+            <div class="configuration-fields">
+              <label>
+                <span>Common Node username</span>
+                <input id="runtime-node-user" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+              </label>
+              <label>
+                <span>Common Node password</span>
+                <input id="runtime-node-password" type="password" maxlength="256" autocomplete="off" required>
+              </label>
+              <label>
+                <span>Switch username</span>
+                <input id="runtime-switch-user" type="text" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+              </label>
+              <label>
+                <span>Switch password</span>
+                <input id="runtime-switch-password" type="password" maxlength="256" autocomplete="off" required>
+              </label>
+              <label>
+                <span>Advanced Settings PIN</span>
+                <input id="advanced-pin" type="password" inputmode="numeric" pattern="[0-9]+" autocomplete="off" required>
+              </label>
+            </div>
+          </fieldset>
+        </form>
+
+        <p id="equipment-status" class="status" role="status" aria-live="polite" hidden></p>
+        <div class="page-actions">
+          <button type="button" data-back>Back</button>
+          <button id="continue-to-review" type="submit" class="primary" form="room-configuration" hidden>Verify and review</button>
+        </div>
+      </section>
+
+      <section class="installer-page" data-page="deployment" aria-labelledby="deployment-heading" hidden>
+        <div class="page-heading">
+          <h1 id="deployment-heading" tabindex="-1">Review and deploy</h1>
+          <p>Review device checks, the selected release, and the proposed changes before deployment.</p>
+        </div>
+
+        <div class="workspace deployment-workspace">
+          <section class="panel" aria-labelledby="review-primary-heading">
+            <div class="panel-heading">
+              <div>
+                <h2 id="review-primary-heading">Primary Codec</h2>
+                <p id="review-connection-status" role="status" aria-live="polite"></p>
+              </div>
+            </div>
+            <dl id="primary-connection-target" class="review-list"></dl>
+            <button id="review-primary" type="button">Return to Primary Codec</button>
+          </section>
+
+          <section class="panel" aria-labelledby="deployment-review-heading">
+            <div class="panel-heading">
+              <h2 id="deployment-review-heading">Deployment review</h2>
+            </div>
+            <dl id="deployment-review" class="review-list"></dl>
+            <p id="deployment-status" class="status" role="status" aria-live="polite"></p>
+            <div class="actions deployment-actions">
+              <button id="review-prerequisites" type="button" hidden>Review prerequisites</button>
+              <button id="deploy" type="button" class="primary" disabled aria-describedby="deployment-status">Deploy</button>
+            </div>
+            <p class="post-install"><strong>After installation</strong> · Configure Presenter Track on the Primary Codec for presenter-based camera automation.</p>
+          </section>
+        </div>
+
+        <section class="panel plan-panel" aria-labelledby="plan-heading">
+          <div class="panel-heading">
+            <div>
+              <h2 id="plan-heading">Proposed changes</h2>
+              <p>Generated macro previews omit passwords, usernames and the Advanced Settings PIN.</p>
+            </div>
+          </div>
+          <div id="deployment-plan"></div>
+        </section>
+
+        <section id="deployment-progress" class="panel plan-panel" aria-labelledby="deployment-progress-heading" hidden>
+          <h2 id="deployment-progress-heading">Last deployment attempt</h2>
+          <p id="deployment-outcome" class="status" role="status"></p>
+          <ul id="deployment-events" class="discovery-list" aria-live="polite" aria-relevant="additions text"></ul>
+        </section>
+
+        <dialog id="deploy-confirmation" aria-labelledby="deploy-confirmation-heading">
+          <form method="dialog">
+            <h2 id="deploy-confirmation-heading">Deploy the reviewed changes?</h2>
+            <p id="deploy-confirmation-message"></p>
+            <div class="actions">
+              <button value="cancel" autofocus>Return to review</button>
+              <button value="deploy" class="primary">Confirm deployment</button>
+            </div>
+          </form>
+        </dialog>
+
+        <div class="page-actions">
+          <button type="button" data-back>Back</button>
+        </div>
+      </section>
+
+      <section id="installer-workflow" class="installer-page" aria-label="Installation workflow" hidden></section>
+
+      <div class="page-bottom">
+        <div id="home-actions" class="page-actions home-actions">
+          <button id="start-installation" type="button" class="primary">Start installation</button>
+        </div>
+        <div id="workflow-actions" class="page-actions workflow-actions" hidden></div>
+        <footer class="site-footer">
+          <span>© <span id="footer-year">2026</span> Cisco Systems Inc || Created by the COE Team · Installer version <span id="footer-version"></span></span>
+          <span>
+            <a href="https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/blob/main/LICENSE.txt"
+              target="_blank" rel="noopener noreferrer">MIT NON-AI License</a>
+            · Codec sign-in credentials stay in this browser session and are cleared when you disconnect.
+          </span>
+        </footer>
+      </div>
+    </main>
+    <script type="module" src="/src/bootstrap.js"></script>
+  </body>
+</html>

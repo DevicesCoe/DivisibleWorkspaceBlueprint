@@ -102,7 +102,7 @@ You can import these files directly into Cisco Commerce Workspace (CCW) and modi
 
 Follow the installation documentation that matches your network access and registration type:
 
-Cloud & Hybrid (Control Hub) registration: [Cloud Install Guide](https://github.com/DevicesCoe/DivisibleWorkspace/blob/main/CloudInstallationGuide.pdf)
+Cloud & Hybrid (Collaboration Control Hub) registration: [Cloud Install Guide](https://github.com/DevicesCoe/DivisibleWorkspace/blob/main/CloudInstallationGuide.pdf)
 
 On-premise registration (CUCM or Expressway): [Premise Install Guide](https://github.com/DevicesCoe/DivisibleWorkspace/blob/main/PremiseInstallationGuide.pdf)
 
