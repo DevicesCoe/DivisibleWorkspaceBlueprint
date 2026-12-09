@@ -12,7 +12,9 @@ const repository = process.env.DWS_RELEASE_REPO?.trim() || (pages || localReleas
 
 const packages = fixture
   ? await packageFixtures()
-  : await packagePublishedReleases(repository, { token: process.env.GITHUB_TOKEN });
+  : localReleases
+    ? []
+    : await packagePublishedReleases(repository, { token: process.env.GITHUB_TOKEN });
 const catalog = createCatalog(packages, fixture);
 const staging = await mkdtemp(join(site, '.generated-stage-'));
 try {

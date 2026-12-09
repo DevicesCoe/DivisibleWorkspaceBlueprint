@@ -12,6 +12,16 @@ import diagram3WEQ12P from './assets/wire-diagrams/3W-EQ-12P.png';
 import diagram3WEQ24P from './assets/wire-diagrams/3W-EQ-24P.png';
 import diagram3WG212P from './assets/wire-diagrams/3W-G2-12P.png';
 import diagram3WG224P from './assets/wire-diagrams/3W-G2-24P.png';
+import fullDiagram2WEQ8P from './assets/wire-diagrams/fullres/2W-EQ-8P.webp';
+import fullDiagram2WEQ12P from './assets/wire-diagrams/fullres/2W-EQ-12P.webp';
+import fullDiagram2WEQ24P from './assets/wire-diagrams/fullres/2W-EQ-24P.webp';
+import fullDiagram2WG28P from './assets/wire-diagrams/fullres/2W-G2-8P.webp';
+import fullDiagram2WG212P from './assets/wire-diagrams/fullres/2W-G2-12P.webp';
+import fullDiagram2WG224P from './assets/wire-diagrams/fullres/2W-G2-24P.webp';
+import fullDiagram3WEQ12P from './assets/wire-diagrams/fullres/3W-EQ-12P.webp';
+import fullDiagram3WEQ24P from './assets/wire-diagrams/fullres/3W-EQ-24P.webp';
+import fullDiagram3WG212P from './assets/wire-diagrams/fullres/3W-G2-12P.webp';
+import fullDiagram3WG224P from './assets/wire-diagrams/fullres/3W-G2-24P.webp';
 import { checkMacroCapacity } from './capacity.js';
 import { inspectCatalyst, persistCatalyst } from './catalyst.js';
 import { applyCodecCorrections, codecReady, inspectCodec } from './codec-validation.js';
@@ -34,14 +44,13 @@ const readinessStage = 1;
 const webexSignInStage = 2;
 const accountCheckStage = 3;
 const localSignInStage = 4;
-const componentConfirmationStage = 5;
-const validationStage = 6;
-const switchConfigurationStage = 7;
-const deploymentIndex = 8;
-const sharedStages = [localSignInStage, componentConfirmationStage, validationStage, switchConfigurationStage, deploymentIndex];
+const validationStage = 5;
+const switchConfigurationStage = 6;
+const deploymentIndex = 7;
+const sharedStages = [localSignInStage, validationStage, switchConfigurationStage, deploymentIndex];
 const stageNames = [
   'Room Architecture', 'Installation Readiness', 'Webex Sign-In', 'Local administrator accounts', 'Local Sign-In',
-  'Component Confirmation', 'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
+  'Codec Validation', 'Switch Configuration', 'Deployment and Verification',
 ];
 const repository = 'https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint';
 const wiringDiagramImages = {
@@ -56,6 +65,18 @@ const wiringDiagramImages = {
   '3W-G2-12P.pdf': diagram3WG212P,
   '3W-G2-24P.pdf': diagram3WG224P,
 };
+const fullWiringDiagramImages = {
+  '2W-EQ-8P.pdf': fullDiagram2WEQ8P,
+  '2W-EQ-12P.pdf': fullDiagram2WEQ12P,
+  '2W-EQ-24P.pdf': fullDiagram2WEQ24P,
+  '2W-G2-8P.pdf': fullDiagram2WG28P,
+  '2W-G2-12P.pdf': fullDiagram2WG212P,
+  '2W-G2-24P.pdf': fullDiagram2WG224P,
+  '3W-EQ-12P.pdf': fullDiagram3WEQ12P,
+  '3W-EQ-24P.pdf': fullDiagram3WEQ24P,
+  '3W-G2-12P.pdf': fullDiagram3WG212P,
+  '3W-G2-24P.pdf': fullDiagram3WG224P,
+};
 const softwareExperiences = {
   cisco: { name: 'Cisco Rooms', logo: ciscoLogo },
   mtr: { name: 'Microsoft Teams Rooms', logo: teamsLogo },
@@ -64,7 +85,14 @@ const softwareExperiences = {
 const defaultRoom = () => ({
   topology: 'two-way', switchModel: '', experience: 'cisco', schedulerPanels: false, registration: '',
 });
-const defaultReadiness = () => ({ codecFamily: '', wiring: false, usb: false, switch: false });
+const defaultReadiness = (roomCount = 2) => ({
+  codecModels: Array.from({ length: roomCount }, () => 'Codec Pro G2'),
+  wiring: false,
+  placement: false,
+  displays: false,
+  usb: false,
+  switch: false,
+});
 const role = (i) => i ? 'Node ' + i : 'Primary Codec';
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -406,6 +434,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let notice = '';
   let failed = false;
   let catalog;
+  let catalogLoad;
   let release;
   let releaseTag = '';
   let room = defaultRoom();
@@ -427,12 +456,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   let usernames = [];
   let accountMessages = [];
   let sessions = [];
+  let simulation;
   let signInResults = [];
   let modelChoices = [];
-  let confirmations = {};
   let validations;
   let switchResult;
   let switchSaved;
+  let usbPrepared = false;
   let usbInstalled = false;
   let switchCredentials;
   let review;
@@ -472,8 +502,8 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     ...sharedStages,
   ];
   const devices = () => scope().map((device, i) => ({ ...device, model: modelChoices[i] }));
-  const canWrite = () => !pagesPreview && catalog?.fixture === false;
-  const canTagDwsDevices = () => mode === 'cloud' && canWrite() && Boolean(webex.accessToken());
+  const canWrite = () => Boolean(simulation) || (!pagesPreview && catalog?.fixture === false);
+  const canTagDwsDevices = () => !simulation && mode === 'cloud' && canWrite() && Boolean(webex.accessToken());
   const deploymentVerified = () => installed &&
     testStep >= roomStateScenarios(count() === 3).length && results.every(({ good }) => good);
   const completeScope = () => {
@@ -494,13 +524,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     switchResult = undefined;
     switchSaved = undefined;
     switchCredentials = undefined;
+    usbPrepared = false;
     usbInstalled = false;
     clearReview();
   }
 
-  function clearComponents() {
-    modelChoices = [];
-    confirmations = {};
+  function clearCodecValidation() {
+    modelChoices = [...readiness.codecModels];
     validations = undefined;
     clearSwitch();
   }
@@ -510,7 +540,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     sessions = [];
     localScope = [];
     signInResults = [];
-    clearComponents();
+    clearCodecValidation();
   }
 
   function resetEvidence() {
@@ -537,7 +567,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     webexProfile = undefined;
   }
 
-  function resetRoute({ keepWebex = false } = {}) {
+  function resetRoute({ keepWebex = false, keepSimulation = false } = {}) {
     if (keepWebex) webex.cancelSignIn();
     else webex.clear();
     clearScope();
@@ -548,6 +578,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     mode = undefined;
     notice = '';
     failed = false;
+    if (!keepSimulation) simulation = undefined;
   }
 
   function end({ keepWebex = false } = {}) {
@@ -653,12 +684,11 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const cloud = mode === 'cloud';
     return [
       Boolean(release && room.switchModel),
-      Boolean(readiness.wiring && readiness.usb && readiness.switch && readiness.codecFamily),
+      Boolean(readiness.wiring && readiness.placement && readiness.displays && readiness.usb && readiness.switch &&
+        readiness.codecModels.length === count() && readiness.codecModels.every((model) => supportedCodecModels.includes(model))),
       cloud && Boolean(webex.accessToken() && webexDevicesReady && completeScope()),
       cloud && accountSelectionConfirmed,
       Boolean(sessions.length === count() && sessions.every(Boolean)),
-      devices().length === count() && devices().every(({ model }) => supportedCodecModels.includes(model)) &&
-        Boolean(confirmations.wiring && confirmations.usb && (!room.schedulerPanels || confirmations.navigator)),
       Boolean(validations?.length === count() && validations.every(codecReady)),
       Boolean(switchSaved),
       deploymentVerified(),
@@ -779,19 +809,30 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const releases = (catalog?.releases ?? []).map(({ tag }, index) => ({
       value: tag, name: tag, badge: index === 0 ? 'Latest' : '',
     }));
-    const releaseGroup = optionGroup('Blueprint version', 'blueprint-version', releases, releaseTag, {
-      onChange: async (tag) => {
-        clearScope();
-        releaseTag = tag;
-        release = undefined;
-        await verifyArchitectureRelease();
-        if (active && stage === architectureStage && releaseTag === tag) {
-          document.getElementById('blueprint-version-' + tag)?.focus({ preventScroll: true });
-        }
-      },
-    });
     panel.classList.add('workflow-architecture');
-    panel.append(releaseGroup);
+    if (!catalog && busy) {
+      const loading = el('div', '', 'release-catalog-loading');
+      loading.setAttribute('role', 'status');
+      loading.setAttribute('aria-live', 'polite');
+      loading.setAttribute('aria-atomic', 'true');
+      const spinner = el('span', '', 'release-catalog-spinner');
+      spinner.setAttribute('aria-hidden', 'true');
+      loading.append(spinner, el('span', 'Fetching Blueprint releases from GitHub…'));
+      panel.append(loading);
+    } else {
+      const releaseGroup = optionGroup('Blueprint version', 'blueprint-version', releases, releaseTag, {
+        onChange: async (tag) => {
+          clearScope();
+          releaseTag = tag;
+          release = undefined;
+          await verifyArchitectureRelease();
+          if (active && stage === architectureStage && releaseTag === tag) {
+            document.getElementById('blueprint-version-' + tag)?.focus({ preventScroll: true });
+          }
+        },
+      });
+      panel.append(releaseGroup);
+    }
     const releaseActions = el('div', '', 'architecture-release-actions');
     releaseActions.append(button('Explore older releases', () => {
       window.open('https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/releases', '_blank', 'noopener,noreferrer');
@@ -808,7 +849,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       grid: true,
       onChange: (topology) => {
         room.topology = topology;
-        readiness = defaultReadiness();
+        readiness = defaultReadiness(topology === 'three-way' ? 3 : 2);
         if (!supportedSwitches(topology).some(([model]) => model === room.switchModel)) room.switchModel = '';
         clearScope();
         render();
@@ -880,7 +921,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       grid: true,
       onChange: (model) => {
         room.switchModel = model;
-        readiness = defaultReadiness();
+        readiness = { ...readiness, wiring: false, placement: false, displays: false, usb: false, switch: false };
         clearScope();
         render();
         document.getElementById('catalyst-switch-' + model)?.focus({ preventScroll: true });
@@ -895,57 +936,200 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     panel.append(
       el('p', 'Confirm the physical installation is complete and ready for device preparation.', 'readiness-intro'),
       el('h2', 'Review the room wiring'),
-      el('p', 'Choose the Codec family installed in this room to show the corresponding diagram for the selected room count and Catalyst switch.'),
+      el('p', 'Choose the installed Codec model in each room to show the available wiring references for this room count and Catalyst switch.'),
     );
 
-    const family = select([
-      ['', 'Select the installed Codec family'],
-      ['EQ', 'Codec EQ'],
-      ['G2', 'Codec Pro G2'],
-      ['Pro', 'Codec Pro'],
-    ], readiness.codecFamily);
-    family.id = 'readiness-codec-family';
-    family.required = true;
-    family.addEventListener('change', () => {
-      readiness.codecFamily = family.value;
-      readiness.wiring = false;
-      render();
-      document.getElementById('readiness-codec-family')?.focus({ preventScroll: true });
-    });
-    panel.append(label('Installed Codec family', family, { required: true }));
+    const modelOptions = [['', 'Select the installed Codec model'], ...supportedCodecModels.map((model) => [model, model])];
+    const modelFields = el('div', '', 'readiness-codec-models');
+    for (let index = 0; index < count(); index += 1) {
+      readiness.codecModels[index] ??= 'Codec Pro G2';
+      modelChoices[index] ??= readiness.codecModels[index];
+      const model = select(modelOptions, readiness.codecModels[index]);
+      model.id = 'readiness-codec-model-' + index;
+      model.required = true;
+      model.addEventListener('change', () => {
+        readiness.codecModels[index] = model.value;
+        readiness.wiring = false;
+        modelChoices[index] = model.value;
+        render();
+        document.getElementById(model.id)?.focus({ preventScroll: true });
+      });
+      modelFields.append(label(role(index) + ' model', model, { required: true }));
+    }
+    panel.append(modelFields);
 
-    if (readiness.codecFamily && room.switchModel) {
+    const viewer = el('dialog', '', 'readiness-diagram-viewer');
+    viewer.setAttribute('aria-labelledby', 'readiness-diagram-viewer-title');
+    const viewerLayout = el('div', '', 'readiness-diagram-viewer-layout');
+    const viewerToolbar = el('div', '', 'readiness-diagram-viewer-toolbar');
+    const viewerTitle = el('h2', 'Wiring diagram', 'readiness-diagram-viewer-title');
+    viewerTitle.id = 'readiness-diagram-viewer-title';
+    const viewerHeading = el('div');
+    viewerHeading.append(viewerTitle, el('p', 'Scroll to zoom at the pointer · drag in any direction to pan', 'readiness-diagram-viewer-hint'));
+    const viewerControls = el('div', '', 'readiness-diagram-viewer-controls');
+    const zoomOut = button('−', () => setZoom(scale / 1.25));
+    zoomOut.setAttribute('aria-label', 'Zoom out');
+    const zoomIn = button('+', () => setZoom(scale * 1.25));
+    zoomIn.setAttribute('aria-label', 'Zoom in');
+    const zoomReset = button('Fit', () => setZoom(1));
+    zoomReset.setAttribute('aria-label', 'Fit diagram to viewport');
+    const zoomStatus = el('span', '100%', 'readiness-diagram-zoom-status');
+    zoomStatus.setAttribute('aria-live', 'polite');
+    const closeViewer = button('Close', () => viewer.close());
+    closeViewer.autofocus = true;
+    viewerControls.append(zoomOut, zoomStatus, zoomIn, zoomReset, closeViewer);
+    viewerToolbar.append(viewerHeading, viewerControls);
+    const viewport = el('div', '', 'readiness-diagram-viewport');
+    viewport.setAttribute('aria-label', 'Zoomable wiring diagram. Scroll over a detail to zoom toward it, then drag in any direction to inspect the drawing.');
+    const viewerImage = el('img', '', 'readiness-diagram-full-image');
+    viewerImage.draggable = false;
+    viewport.append(viewerImage);
+    viewerLayout.append(viewerToolbar, viewport);
+    viewer.append(viewerLayout);
+
+    let scale = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+    let dragStart;
+    let zoomAnchor;
+    const fitViewerImage = () => {
+      if (!viewerImage.naturalWidth || !viewerImage.naturalHeight) return;
+      const fitScale = Math.min(
+        viewport.clientWidth / viewerImage.naturalWidth,
+        viewport.clientHeight / viewerImage.naturalHeight,
+      );
+      viewerImage.style.width = viewerImage.naturalWidth * fitScale + 'px';
+      viewerImage.style.height = viewerImage.naturalHeight * fitScale + 'px';
+    };
+    const panBounds = () => ({
+      maxX: Math.abs(viewerImage.offsetWidth * scale - viewport.clientWidth) / 2,
+      maxY: Math.abs(viewerImage.offsetHeight * scale - viewport.clientHeight) / 2,
+    });
+    const clampOffset = () => {
+      const { maxX, maxY } = panBounds();
+      offsetX = Math.max(-maxX, Math.min(maxX, offsetX));
+      offsetY = Math.max(-maxY, Math.min(maxY, offsetY));
+    };
+    const updateViewer = () => {
+      fitViewerImage();
+      clampOffset();
+      viewerImage.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(' + scale + ')';
+      zoomStatus.textContent = Math.round(scale * 100) + '%';
+      const { maxX, maxY } = panBounds();
+      viewport.classList.toggle('is-pannable', maxX > 0 || maxY > 0);
+      zoomOut.disabled = scale <= 1;
+      zoomIn.disabled = scale >= 5;
+      zoomReset.disabled = scale === 1 && offsetX === 0 && offsetY === 0;
+    };
+    const resizeObserver = new ResizeObserver(updateViewer);
+    viewer.addEventListener('close', () => resizeObserver.disconnect());
+    function setZoom(nextScale, point = zoomAnchor) {
+      const next = Math.max(1, Math.min(5, nextScale));
+      if (next === scale) return;
+      const focalX = (point?.x ?? viewport.clientWidth / 2) - viewport.clientWidth / 2;
+      const focalY = (point?.y ?? viewport.clientHeight / 2) - viewport.clientHeight / 2;
+      const ratio = next / scale;
+      offsetX = focalX - (focalX - offsetX) * ratio;
+      offsetY = focalY - (focalY - offsetY) * ratio;
+      scale = next;
+      if (scale === 1) offsetX = offsetY = 0;
+      updateViewer();
+    }
+    const openViewer = (src, title, alt) => {
+      viewerTitle.textContent = title;
+      viewerImage.src = src;
+      viewerImage.alt = alt;
+      scale = 1;
+      offsetX = offsetY = 0;
+      zoomAnchor = undefined;
+      viewer.showModal();
+      resizeObserver.observe(viewport);
+      updateViewer();
+    };
+    viewerImage.addEventListener('load', updateViewer);
+    viewport.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      const bounds = viewport.getBoundingClientRect();
+      zoomAnchor = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+      setZoom(scale * (event.deltaY < 0 ? 1.15 : 1 / 1.15), zoomAnchor);
+    }, { passive: false });
+    viewport.addEventListener('pointerdown', (event) => {
+      const { maxX, maxY } = panBounds();
+      if (event.button !== 0 || (maxX <= 0 && maxY <= 0)) return;
+      dragStart = { x: event.clientX, y: event.clientY, offsetX, offsetY };
+      viewport.setPointerCapture(event.pointerId);
+      viewport.classList.add('is-panning');
+      event.preventDefault();
+    });
+    viewport.addEventListener('pointermove', (event) => {
+      if (!dragStart) {
+        const bounds = viewport.getBoundingClientRect();
+        zoomAnchor = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+        return;
+      }
+      offsetX = dragStart.offsetX + event.clientX - dragStart.x;
+      offsetY = dragStart.offsetY + event.clientY - dragStart.y;
+      updateViewer();
+    });
+    const stopDragging = () => {
+      dragStart = undefined;
+      viewport.classList.remove('is-panning');
+    };
+    viewport.addEventListener('pointerup', stopDragging);
+    viewport.addEventListener('pointercancel', stopDragging);
+    viewport.addEventListener('lostpointercapture', stopDragging);
+    viewer.addEventListener('click', (event) => {
+      if (event.target === viewer) viewer.close();
+    });
+    viewer.addEventListener('keydown', (event) => {
+      if (event.key === '+' || event.key === '=') setZoom(scale * 1.25);
+      else if (event.key === '-') setZoom(scale / 1.25);
+      else if (event.key === '0') setZoom(1);
+    });
+
+    const modelsSelected = readiness.codecModels.length === count() && readiness.codecModels.every(Boolean);
+    if (modelsSelected && room.switchModel) {
       const portCount = room.switchModel.match(/-(\d+)P$/)?.[1];
       const prefix = room.topology === 'three-way' ? '3W' : '2W';
-      const suffix = readiness.codecFamily === 'EQ' ? 'EQ' : (readiness.codecFamily === 'G2' ? 'G2' : '');
       const reference = release?.prerequisiteRef || 'main';
+      const selectedModel = readiness.codecModels[0];
+      if (new Set(readiness.codecModels).size > 1) {
+        panel.append(el('p', 'The repository does not publish a combined diagram for mixed Codec models. This drawing follows the Primary Codec model; use the approved room design to confirm the complete mixed-model cabling.', 'readiness-mixed-note'));
+      }
+      const rooms = [role(0)];
+      const suffix = selectedModel === 'Codec EQ' ? 'EQ' : (selectedModel === 'Codec Pro G2' ? 'G2' : '');
       const diagramName = suffix && portCount ? prefix + '-' + suffix + '-' + portCount + 'P.pdf' : '';
       const diagramUrl = diagramName
         ? 'https://raw.githubusercontent.com/DevicesCoe/DivisibleWorkspaceBlueprint/' + reference + '/wire-diagrams/' + diagramName
         : '';
-      const diagramImage = wiringDiagramImages[diagramName];
       const diagram = el('section', '', 'readiness-diagram');
-      diagram.setAttribute('aria-label', 'Room wiring diagram');
+      diagram.setAttribute('aria-label', 'Wiring reference for ' + rooms.join(' and '));
       if (diagramUrl) {
-        const title = el('h3', (room.topology === 'three-way' ? 'Three room' : 'Two room') + ' · ' +
-          (readiness.codecFamily === 'EQ' ? 'Codec EQ' : 'Codec Pro G2') + ' · ' + portCount + ' port Catalyst');
+        const title = el('h3', rooms.join(' and ') + ' · ' + selectedModel + ' · ' +
+          (room.topology === 'three-way' ? 'Three rooms' : 'Two rooms') + ' · ' + portCount + ' port Catalyst');
         const preview = el('img', '', 'readiness-diagram-preview');
-        preview.src = diagramImage;
-        preview.alt = 'Wiring diagram for ' + title.textContent;
+        preview.src = wiringDiagramImages[diagramName];
+        preview.alt = 'Wiring diagram reference for ' + title.textContent;
         preview.loading = 'lazy';
-        diagram.append(title, preview, link('Open or download the wiring diagram', diagramUrl));
+        const previewButton = button('', () => openViewer(fullWiringDiagramImages[diagramName], title.textContent, preview.alt));
+        previewButton.classList.add('readiness-diagram-open');
+        previewButton.setAttribute('aria-label', 'Open larger wiring diagram: ' + title.textContent);
+        previewButton.setAttribute('aria-haspopup', 'dialog');
+        previewButton.append(preview);
+        diagram.append(title, previewButton, link('Open or download the wiring diagram', diagramUrl));
       } else {
         diagram.append(
-          el('h3', 'No dedicated Codec Pro diagram is published'),
-          el('p', 'The repository publishes wiring diagrams for Codec EQ and Codec Pro G2. Follow the applicable installation guide for Codec Pro wiring.'),
+          el('h3', rooms.join(' and ') + ' · Codec Pro'),
+          el('p', 'The repository does not publish a dedicated Codec Pro wiring diagram. Follow the applicable installation guide for this Codec.'),
           link('Cloud and Hybrid installation guide', repository + '/blob/' + reference + '/CloudInstallationGuide.pdf'),
           link('Premise installation guide', repository + '/blob/' + reference + '/PremiseInstallationGuide.pdf'),
         );
       }
       panel.append(diagram);
-    } else if (readiness.codecFamily) {
-      panel.append(el('p', 'Select a Catalyst switch on Room Architecture to display the matching wiring diagram.', 'field-note'));
+    } else if (room.switchModel) {
+      panel.append(el('p', 'Select the Codec model for the Primary Codec and every Node to display the available wiring references.', 'field-note'));
     }
+    panel.append(viewer);
 
     const checks = el('div', '', 'readiness-checks');
     const checkbox = (id, statement, detail, current) => {
@@ -970,12 +1154,16 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       row.append(field, text);
       checks.append(row);
     };
-    checkbox('wiring', 'I confirm the room is installed and wired according to the applicable wiring reference above.',
-      'Check the Codecs, cameras, microphones, displays, and any selected Room Navigators.', readiness.wiring);
-    checkbox('usb', 'I confirm that I have a 4 GB USB stick available.',
+    checkbox('wiring', 'I confirm the Codecs, cameras, microphones, and room displays are connected according to the selected wiring references.',
+      'Check each room’s supported Codec, camera, and Cisco Table or Ceiling Microphone Pro. The design supports up to eight Cisco Pro microphones total. If Booking Navigators are selected, confirm they are installed and their cabling is ready, but leave them disconnected from the Catalyst until prompted.', readiness.wiring);
+    checkbox('placement', 'I confirm the cameras and microphones are installed and positioned for the intended room coverage.',
+      'For ceiling microphones, center audience mics over the audience area and position a shared presenter mic near the combined-space center line.', readiness.placement);
+    checkbox('displays', 'I confirm the displays and any required HDMI distribution equipment are connected for the planned display count.',
+      'The repository diagrams show two displays; for a single display, follow the README guidance to omit the second output and distribution equipment.', readiness.displays);
+    checkbox('usb', 'I confirm that I have a 4 GB USB drive available for switch preparation.',
       'The switch preparation step uses a 4 GB FAT32 partition with the matching ciscortr.cfg at the root of the drive.', readiness.usb);
     checkbox('switch', 'I confirm that the Catalyst switch is factory fresh and powered down.',
-      'The installer will guide you through preparing and powering on the switch later.', readiness.switch);
+      'The installer will guide the switch preparation and power-up sequence after sign-in.', readiness.switch);
     panel.append(el('h2', 'Confirm installation readiness'), checks);
   }
 
@@ -993,12 +1181,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
   }
 
   function loadCatalog() {
-    void run('Loading the release catalog…', async (signal) => {
+    catalogLoad = run('Fetching Blueprint releases from GitHub…', async (signal) => {
       catalog = await fetchCatalog(catalogUrl, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
       releaseTag = catalog.releases[0]?.tag ?? '';
       if (releaseTag) release = await verifySelected(signal);
       notice = releaseTag ? '' : 'No compatible releases were packaged for this build.';
     });
+    return catalogLoad;
   }
 
   function beginWebexSignIn() {
@@ -1198,8 +1387,11 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
         ];
       case readinessStage:
         return [
-          ...(!readiness.codecFamily ? ['Select the installed Codec family to show its wiring diagram.'] : []),
+          ...(readiness.codecModels.length !== count() || readiness.codecModels.some((model) => !supportedCodecModels.includes(model))
+            ? ['Select the installed Codec model for the Primary Codec and every Node.'] : []),
           ...(!readiness.wiring ? ['Confirm that the room is installed and wired according to the selected diagram.'] : []),
+          ...(!readiness.placement ? ['Confirm camera and microphone placement.'] : []),
+          ...(!readiness.displays ? ['Confirm the display and HDMI distribution setup.'] : []),
           ...(!readiness.usb ? ['Confirm that a 4 GB USB stick is available for switch preparation.'] : []),
           ...(!readiness.switch ? ['Confirm that the Catalyst switch is factory fresh and powered down.'] : []),
         ];
@@ -1213,13 +1405,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
             ? ['Complete the marked Codec details and administrator credentials.'] : []),
           'Connect and verify the serial number and administrator access for each Codec.',
         ];
-      case componentConfirmationStage:
-        return [
-          ...scope().flatMap((_, i) => supportedCodecModels.includes(modelChoices[i]) ? [] : ['Select the observed model for ' + role(i) + '.']),
-          ...(!confirmations.wiring ? ['Confirm that you inspected the wiring and connected the required hardware.'] : []),
-          ...(!confirmations.usb ? ['Confirm that you prepared the USB drive with the matching ciscortr.cfg.'] : []),
-          ...(room.schedulerPanels && !confirmations.navigator ? ['Confirm that you installed and connected the Booking Navigators.'] : []),
-        ];
       case validationStage: {
         if (!validations) return ['Read Codec settings on every Codec.'];
         const pending = validations.flatMap((check, i) => codecReady(check) ? [] : [role(i)]);
@@ -1227,6 +1412,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       }
       case switchConfigurationStage:
         return [
+          ...(!usbPrepared ? ['Confirm that you prepared the USB drive with the matching ciscortr.cfg.'] : []),
           ...(!usbInstalled ? ['Confirm that you installed the matching configuration from USB.'] : []),
           ...(switchResult?.state !== 'verified' ? ['Read Catalyst through the Primary Codec and verify the running configuration.'] : []),
           ...(!switchSaved && switchResult?.state === 'verified' ? [canWrite()
@@ -1672,7 +1858,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     panel.append(el('p', 'Connect to each Codec over the local network. Trust its HTTPS certificate in the Codec Web UI and allow browser local network access if prompted.'));
     const cloud = mode === 'cloud';
     const connected = sessions.length > 0;
-    const showCredentials = !connected;
+    const showCredentials = !connected && !simulation;
     const common = accountMode === 'common';
     if (showCredentials && !cloud) credentialMode(panel);
 
@@ -1701,6 +1887,10 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       panel.append(button('Disconnect all Codecs', () => { disconnect(); render(); }));
       return;
     }
+    if (simulation) {
+      panel.append(button('Connect simulated Codecs', connectSimulatedDevices, { primary: true }));
+      return;
+    }
     panel.append(button('Connect and verify serial numbers', () => takeCredentials(() => {
       const targets = cloud ? devices : readCodecAddresses(addressReaders);
       return { targets, credentials: readCredentials(credentialReaders) };
@@ -1708,51 +1898,6 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       void run('Connecting to each selected Codec…', (signal) => connectScope(targets, credentials, signal));
     }), { primary: true, disabled: cloud && !completeScope() }));
     if (signInCredentials) panel.append(button('Change account selection', () => showStage(accountCheckStage)));
-  }
-
-  function componentStage(panel) {
-    const items = prerequisites({ ...room, prerequisiteRef: release.prerequisiteRef });
-    const wiring = items.find(({ id }) => id === 'wiring');
-    const usb = items.find(({ id }) => id === 'switch-usb');
-    panel.append(el('p', 'Inspect the equipment and wiring on site before continuing.'));
-    panel.append(list([
-      (count() === 3 ? 'Three' : 'Two') + ' supported Codecs, RoomOS 11.31 or newer, with a Room Navigator controller for each room.',
-      room.switchModel + ' running IOS XE 17.15 or newer.',
-      'Audience cameras, Cisco Pro microphones, displays, and HDMI distribution amplifiers as specified by the room wiring diagram.',
-      'AV Integrator option on the Primary Codec EQ.',
-      ...(room.schedulerPanels ? ['Booking Navigator for each applicable workspace.'] : []),
-    ]));
-    for (const { label, href } of [...wiring.links, ...usb.links]) panel.append(link(label, href), el('br'));
-    const fields = el('div', '', 'configuration-fields');
-    scope().forEach((device, i) => {
-      const model = select([['', 'Select observed equipment model'], ...supportedCodecModels], modelChoices[i] ?? '');
-      model.addEventListener('change', () => {
-        modelChoices[i] = model.value;
-        validations = undefined;
-        clearSwitch();
-        render();
-      });
-      fields.append(label(role(i) + ' · ' + device.name, model, { required: true }));
-    });
-    panel.append(fields);
-    const checks = [
-      ['wiring', 'I inspected the wiring and connected the required hardware.'],
-      ['usb', 'I copied the matching ciscortr.cfg to the root of a FAT32 USB drive.'],
-      ...(room.schedulerPanels ? [['navigator', 'I installed and connected the Booking Navigators.']] : []),
-    ];
-    for (const [id, text] of checks) {
-      const check = input('checkbox');
-      check.checked = Boolean(confirmations[id]);
-      check.addEventListener('change', () => {
-        confirmations[id] = check.checked;
-        validations = undefined;
-        clearSwitch();
-        render();
-      });
-      const row = label(text, check, { required: true });
-      row.className = 'scheduler-toggle';
-      panel.append(row);
-    }
   }
 
   function readCodec(index) {
@@ -1776,6 +1921,24 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const changes = [];
     validations.forEach(({ observed, settings, issues }, i) => {
       panel.append(el('h2', role(i)), el('p', [codecModel(observed.platform), observed.roomOs].filter(Boolean).join(' · ')));
+      const observedModel = codecModel(observed.platform);
+      if (supportedCodecModels.includes(observedModel) && observedModel !== modelChoices[i]) {
+        panel.append(
+          el('p', 'The observed model is ' + observedModel + ', while Room Readiness lists ' + (modelChoices[i] || 'no model') + '.'),
+          button('Use observed model: ' + observedModel, () => {
+            modelChoices[i] = observedModel;
+            readiness.codecModels[i] = observedModel;
+            readiness.wiring = false;
+            validations = undefined;
+            clearSwitch();
+            notice = 'Model selection updated. Review the wiring references and confirm Room Readiness again.';
+            stage = readinessStage;
+            showRequirements = false;
+            window.scrollTo(0, 0);
+            render(true);
+          }),
+        );
+      }
       panel.append(list([...settings.map(({ path, expected, current, state }) =>
         path + ' · ' + state + ' · ' + (current ?? 'Unavailable') + ' → ' + expected), ...issues]));
       for (const { path, current, expected, state } of settings) {
@@ -1806,19 +1969,35 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const items = prerequisites({ ...room, prerequisiteRef: release.prerequisiteRef });
     const file = items.find(({ id }) => id === 'switch-usb').links[0];
     const guide = installationGuide(room.registration, release.prerequisiteRef);
-    panel.append(el('p', 'Verify the running Catalyst configuration here after USB provisioning. If provisioning is still needed, follow the installation guide with the Codecs off, then reconnect the Codecs and return here.'));
+    panel.append(el('p', 'Prepare the switch USB drive and install its matching configuration with the Codecs off. Then reconnect the Codecs and verify the running Catalyst configuration here.'));
     panel.append(link(file.label, file.href), el('br'), link(guide.label, guide.href));
+    const preparation = input('checkbox');
+    preparation.checked = usbPrepared;
+    preparation.addEventListener('change', () => {
+      clearSwitch();
+      usbPrepared = preparation.checked;
+      render();
+    });
+    const preparationRow = label('I copied the matching ciscortr.cfg to the root of a 4 GB FAT32 USB drive.', preparation, { required: true });
+    preparationRow.className = 'scheduler-toggle';
+    panel.append(preparationRow);
     const check = input('checkbox');
     check.checked = usbInstalled;
+    check.disabled = !usbPrepared;
     check.addEventListener('change', () => {
+      const prepared = usbPrepared;
       clearSwitch();
+      usbPrepared = prepared;
       usbInstalled = check.checked;
       render();
     });
     const row = label('I installed the matching configuration from USB.', check, { required: true });
     row.className = 'scheduler-toggle';
     panel.append(row);
-    const read = credentialFields(panel, 'Catalyst RESTCONF credentials');
+    const read = simulation
+      ? () => simulation.switchCredentials
+      : credentialFields(panel, 'Catalyst RESTCONF credentials');
+    if (simulation) panel.append(el('p', 'Using the simulated Catalyst RESTCONF response.'));
     panel.append(button('Read Catalyst through the Primary Codec', () => takeCredentials(() => {
       const credentials = read();
       if (!credentials.username || credentials.username.includes(':') || !credentials.password) throw new Error('Enter the Catalyst RESTCONF username and password.');
@@ -1859,7 +2038,9 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     const primary = validations[0].observed;
     const microphones = new Map(primary.peripherals.filter(({ type, serial }) => type === 'AudioMicrophone' && serial)
       .map(({ serial, name }) => ['ip:' + serial, (name || 'Cisco IP microphone') + ' · ' + serial]));
-    const mic = select([['', 'Select the presenter microphone'], ...microphones, ['usb', 'USB'], ['analog', 'Analog']], '');
+    const defaultMic = simulation ? 'ip:SIM-MIC-1' : '';
+    const mic = select([['', 'Select the presenter microphone'], ...microphones, ['usb', 'USB'], ['analog', 'Analog']], defaultMic);
+    if (simulation && microphones.has(defaultMic)) mic.value = defaultMic;
     const automation = select(['On', 'Off'], 'On');
     const ducking = input('checkbox');
     ducking.disabled = true;
@@ -1867,7 +2048,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       ducking.disabled = !['usb', 'analog'].includes(mic.value);
       if (ducking.disabled) ducking.checked = false;
     });
-    const pin = input('password');
+    const pin = input('password', simulation?.pin ?? '');
     pin.inputMode = 'numeric';
     pin.maxLength = 12;
     fields.append(label('Presenter microphone', mic, { required: true }),
@@ -1889,10 +2070,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
       return () => ({ ...node, alias: roomAlias.value.trim(), displays: displays.value, presenter: presenter.value });
     });
     form.append(el('p', 'The current Blueprint runtime requires a single local administrator credential shared by the Node Codecs.'));
-    const readNodes = credentialFields(form, 'Blueprint runtime account on the Node Codecs');
+    const readNodes = simulation
+      ? () => simulation.nodeCredentials
+      : credentialFields(form, 'Blueprint runtime account on the Node Codecs');
+    if (simulation) form.append(el('p', 'Using simulated Node and Catalyst credentials.'));
     function capture() {
       const settings = { nodes: nodes.map((get) => get()), microphoneSource: mic.value, automation: automation.value, ducking: ducking.checked };
-      const creds = { nodes: readNodes(), switch: switchCredentials, pin: pin.value };
+      const creds = { nodes: readNodes(), switch: simulation?.switchCredentials ?? switchCredentials, pin: pin.value };
       pin.value = '';
       if (!settings.microphoneSource || !/^\d{1,12}$/.test(creds.pin) || !creds.nodes.username ||
           creds.nodes.username.includes(':') || !creds.nodes.password || settings.nodes.some(({ alias }) => !alias)) {
@@ -2140,7 +2324,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     }, { content: description, choices: [['add', 'Add Tags & Finish'], ['skip', 'Skip & Finish', false]] });
   }
 
-  const renderStage = [architecture, readinessStageView, webexStage, accountStage, localStage, componentStage, codecStage, switchStage, deploymentStage];
+  const renderStage = [architecture, readinessStageView, webexStage, accountStage, localStage, codecStage, switchStage, deploymentStage];
 
   function cloudIcon(className = 'workflow-cloud-icon') {
     const icon = svgNode('svg', { viewBox: '0 0 24 24', class: className });
@@ -2273,7 +2457,7 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     active = true;
     stage = architectureStage;
     room = defaultRoom();
-    readiness = defaultReadiness();
+    readiness = defaultReadiness(count());
     root.hidden = false;
     rail.hidden = false;
     actions.hidden = false;
@@ -2293,8 +2477,13 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     ];
   }
 
+  function currentRoomStateScenarios(topology = room.topology) {
+    return roomStateScenarios(topology === 'three-way');
+  }
+
   function previewStage(index, pickedMode = 'local') {
     if (!Number.isInteger(index) || !developerPages(pickedMode).some(([page]) => page === index)) return false;
+    if (active && (busy || (sessions.length && !simulation))) return false;
     if (index === homeStage) {
       end({ keepWebex: true });
       onExit();
@@ -2303,13 +2492,15 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
 
     const started = !active;
     if (started) start();
-    else if (busy || sessions.length) return false;
-
-    const pickedRoute = index === architectureStage || index === choiceStage
+    const pickedRoute = index === architectureStage || index === readinessStage || index === choiceStage
       ? undefined
       : (index === webexSignInStage || index === accountCheckStage ? 'cloud' : pickedMode);
-    resetRoute({ keepWebex: true });
-    room = defaultRoom();
+    if (simulation && sessions.length && pickedRoute !== 'local') return false;
+    if (!simulation) {
+      resetRoute({ keepWebex: true });
+      room = defaultRoom();
+      readiness = defaultReadiness(count());
+    }
     mode = pickedRoute;
     if (mode) room.registration = mode === 'cloud' ? 'cloud' : 'premise';
     stage = index;
@@ -2317,5 +2508,88 @@ export function mountWorkflow({ root, rail, actions, catalogUrl, connect, pagesP
     return true;
   }
 
-  return { start, end, active: () => active, currentStage: () => stage, developerPages, previewStage };
+  async function prepareSimulation(nextSimulation) {
+    if (busy || sessions.length || !nextSimulation?.targets?.length) return false;
+    const started = !active;
+    if (started) start();
+    if (!release && catalogLoad) await catalogLoad;
+    if (!release) return false;
+    resetRoute({ keepWebex: true });
+    simulation = nextSimulation;
+    mode = 'local';
+    room = { ...defaultRoom(), topology: nextSimulation.topology, switchModel: nextSimulation.switchModel, registration: 'premise' };
+    readiness = {
+      ...defaultReadiness(count()),
+      codecModels: nextSimulation.models?.length ? [...nextSimulation.models] : defaultReadiness(count()).codecModels,
+      wiring: true,
+      placement: true,
+      displays: true,
+      usb: true,
+      switch: true,
+    };
+    modelChoices = [...nextSimulation.models];
+    localDraft = nextSimulation.targets.map(({ host, serial }) => ({ host, serial }));
+    stage = localSignInStage;
+    render(true);
+    return true;
+  }
+
+  function connectSimulatedDevices() {
+    if (!active || !simulation || busy || sessions.length) return;
+    void run('Connecting simulated Codecs…', async (signal) => {
+      const opened = await Promise.all(simulation.targets.map(async (target, index) => {
+        try {
+          const session = await simulation.open(target, index);
+          const [serial, macros] = await Promise.all([session.readIdentity(), session.readMacroInventory()]);
+          if (signal.aborted || !serial || normalizeSerial(serial) !== normalizeSerial(target.serial) || !macros) {
+            session.close();
+            return { message: 'Simulated Codec identity or macro access did not verify.' };
+          }
+          return { session, message: 'Simulated serial and administrator access verified.' };
+        } catch {
+          return { message: role(index) + ' simulation failed to connect.' };
+        }
+      }));
+      signal.throwIfAborted();
+      if (opened.some(({ session }) => !session)) {
+        opened.forEach(({ session }) => session?.close());
+        signInResults = opened.map(({ message }) => message);
+        throw new Error('Resolve the simulated Codec connection scenario and retry.');
+      }
+      sessions = opened.map(({ session }) => session);
+      localScope = simulation.targets.map((target) => ({ ...target, serial: normalizeSerial(target.serial) }));
+      signInResults = opened.map(({ message }) => message);
+      notice = 'All simulated Codec identities verified.';
+    });
+  }
+
+  function setSimulatedRoomState(states) {
+    if (!simulation || !sessions.length || !Array.isArray(states) || states.length !== sessions.length) return false;
+    simulation.setRoomStates(states);
+    notice = 'Simulated room state updated.';
+    render();
+    return true;
+  }
+
+  function clearSimulation() {
+    if (!simulation || busy) return false;
+    end({ keepWebex: true });
+    onExit();
+    return true;
+  }
+
+  return {
+    start,
+    end,
+    active: () => active,
+    currentStage: () => active ? stage : homeStage,
+    currentMode: () => mode ?? 'local',
+    developerPages,
+    previewStage,
+    prepareSimulation,
+    hasSimulation: () => Boolean(simulation),
+    setSimulatedRoomState,
+    clearSimulation,
+    currentRoomStateScenarios,
+  };
 }

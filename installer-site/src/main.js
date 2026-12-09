@@ -74,6 +74,7 @@ function showPage(name) {
   renderSteps();
   if (name === 'configuration') renderConfigurationRoom();
   if (name === 'deployment') renderDeploymentReview();
+  if (name === 'prerequisites' && !releaseCatalogLoad) releaseCatalogLoad = initializeReleases();
   if (name === 'home' && (session || attempt)) clearConnection('', '');
   window.scrollTo(0, 0);
   pages[index].querySelector('h1').focus();
@@ -865,6 +866,7 @@ const catalogUrl = new URL('releases/catalog.json', document.baseURI);
 const exploreOlderReleases = 'explore-older-releases';
 const githubReleasesUrl = 'https://github.com/DevicesCoe/DivisibleWorkspaceBlueprint/releases';
 let catalog;
+let releaseCatalogLoad;
 let releaseCheck;
 let verifiedRelease;
 let selectedReleaseTag = '';
@@ -976,25 +978,10 @@ updateSwitchModels();
 configuration.setTopology(false);
 renderChecklist();
 renderConnectionControls();
-void initializeReleases();
 void loadReadme(byId('readme-content'));
 
 if ((import.meta.env.MODE === 'fixtures' || import.meta.env.MODE === 'local-releases') &&
     ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   const localTools = import.meta.glob('../.local/dev-tools.js');
-  void localTools['../.local/dev-tools.js']?.().then(({ mountDevTools }) => mountDevTools({
-    showPage,
-    showCodecPreview(preview, inspectEquipment, simulateDeployment) {
-      if (attempt || session || deploymentAttempt) return false;
-      if (!preview && codecStatus.dataset.state !== 'simulation') return true;
-      const message = preview ? 'Simulated Primary Codec · No device connection' : '';
-      discardEquipmentChecks();
-      setStatus(codecStatus, preview ? 'simulation' : '', message);
-      previewCodec = preview;
-      previewEquipment = inspectEquipment;
-      previewDeployment = simulateDeployment;
-      renderCodec();
-      return true;
-    },
-  }));
+  void localTools['../.local/dev-tools.js']?.().then(({ mountDevTools }) => mountDevTools({ workflow }));
 }

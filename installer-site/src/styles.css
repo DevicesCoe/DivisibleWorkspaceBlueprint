@@ -566,6 +566,19 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
 
 .readiness-panel { max-width: 980px; }
 .readiness-intro { color: var(--muted); line-height: 1.5; }
+.readiness-codec-models {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+.readiness-mixed-note {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--base-bg-medium-default);
+  line-height: 1.5;
+}
 .readiness-diagram {
   display: grid;
   justify-items: start;
@@ -583,6 +596,90 @@ button.restart-confirm:hover { border-color: #80151d; background: #80151d; }
   border: 1px solid var(--border);
   border-radius: 6px;
   background: #fff;
+}
+.readiness-diagram-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: zoom-in;
+}
+.readiness-diagram-open:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.readiness-diagram-viewer {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 2.5vh 2.5vw;
+  width: 95vw;
+  height: 95vh;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--base-bg-default);
+  color: var(--base-text-default);
+}
+.readiness-diagram-viewer::backdrop { background: rgb(0 0 0 / 78%); }
+.readiness-diagram-viewer-layout {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+}
+.readiness-diagram-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.readiness-diagram-viewer-title {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 17px;
+}
+.readiness-diagram-viewer-hint { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.readiness-diagram-viewer-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.readiness-diagram-viewer-controls > button { min-width: 42px; min-height: 40px; }
+.readiness-diagram-zoom-status { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.readiness-diagram-viewport {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f3f4f5;
+  cursor: default;
+  touch-action: none;
+}
+.readiness-diagram-viewport.is-pannable { cursor: grab; }
+.readiness-diagram-viewport.is-panning { cursor: grabbing; }
+.readiness-diagram-full-image {
+  display: block;
+  max-width: none;
+  max-height: none;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: center;
 }
 .readiness-checks { display: grid; gap: 10px; }
 .readiness-check-row {
@@ -1244,7 +1341,41 @@ html:has(.workflow-architecture-summary) { scroll-padding-top: 112px; }
 .architecture-release-status, .architecture-scope { color: var(--muted); font-size: 14px; }
 .architecture-scope { margin-top: -7px; }
 
+.release-catalog-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--base-bg-medium-default);
+  color: var(--base-text-default);
+}
+
+.release-catalog-spinner {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: release-catalog-spin 0.8s linear infinite;
+}
+
+@keyframes release-catalog-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .release-catalog-spinner { animation: none; }
+}
+
 @media (max-width: 580px) {
+  .readiness-diagram-viewer { padding: 8px; }
+  .readiness-diagram-viewer-toolbar { align-items: stretch; flex-direction: column; gap: 8px; }
+  .readiness-diagram-viewer-controls { justify-content: space-between; gap: 5px; }
+  .readiness-diagram-viewer-controls > button { min-width: 38px; min-height: 40px; padding: 0 8px; }
   .architecture-segments-grid { grid-template-columns: minmax(0, 1fr); }
   .architecture-segments-grid .architecture-option { min-height: 66px; }
 }

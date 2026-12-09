@@ -22,7 +22,7 @@ export async function inspectCodec(device, session, index, room) {
   if (!serial || normalizeSerial(serial) !== device.serial) {
     issues.push('The selected serial could not be confirmed.');
   }
-  if (codecModel(observed.platform) !== device.model) issues.push('Select the observed Codec model in Component Confirmation.');
+  if (codecModel(observed.platform) !== device.model) issues.push('The observed Codec model does not match the selected model.');
   if (!/^(?:(?:room\s*os|ce)\s*)?\d+\.\d+/i.test(observed.roomOs ?? '')) issues.push('Could not verify the RoomOS version.');
   if (observed.peripherals === null || observed.macros === null) issues.push('Could not read the Codec inventory.');
   if (observed.activeCalls !== 0) issues.push('Confirm that the Codec is idle and reports its call state.');
