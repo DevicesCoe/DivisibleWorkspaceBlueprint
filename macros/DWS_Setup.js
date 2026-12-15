@@ -41,7 +41,14 @@ async function firstSetup()
   }
 
   // ENABLE AUDIO CONSOLE / MANUAL AUDIO ROUTING
-  try { console.log ("DWS: Enabling Audio Console APIs"); xapi.Config.Audio.ConnectorSetup.set("Manual"); } catch(error) { console.error('DWS: Error setting ConnectorSetup: ' + error.message); }
+  if (DWS.PLATFORM == 'Codec Pro')
+  {
+    try { console.log ("DWS: Enabling Audio Console APIs"); xapi.Config.Audio.Output.ConnectorSetup.set("Manual"); } catch(error) { console.error('DWS: Error setting ConnectorSetup: ' + error.message); }
+  }
+  else
+  {
+    try { console.log ("DWS: Enabling Audio Console APIs"); xapi.Config.Audio.ConnectorSetup.set("Manual"); } catch(error) { console.error('DWS: Error setting ConnectorSetup: ' + error.message); }
+  }
   
   console.log("DWS: Checking for Correct Inputs and Outputs.");
   if(DWS.NWAY == 'Two Way')
