@@ -1,6 +1,5 @@
 /*========================================================================//
-This file is part of the "Divisible Workspace" blueprint for Two-Way and
-Three-Way Divisible Rooms leveraging Cisco IP Microphones.
+This file is part of the Divisible Workspace Blueprint deployment
 
 Macro Author:  
 Mark Lula
@@ -11,12 +10,13 @@ Svein Terje Steffensen
 Robert(Bobby) McGonigle Jr
 Chase Voisin
 William Mills
+Community Contributors
 
 Complete details for this macro are available on Github:
-https://cs.co/divisibleworkspaceblueprint
+https://cs.co/dwsblueprint
 
 //=========================================================================//
-//                     **** DO NOT EDIT BELOW HERE ****                    //
+//                    **** DO NOT EDIT BELOW HERE ****                     //
 //=========================================================================*/
 import xapi from 'xapi';
 
@@ -39,7 +39,9 @@ const runtime = {
   zones: new Map(),
   buckets: new Map(),
   subscriptions: new Set(),
+  meters: new Map(),
   callback: undefined,
+  requestedCallback: undefined,
   generation: 0,
   monitoring: false,
   voiceActivity: false,
@@ -171,13 +173,16 @@ function evaluateBucket(bucket, values, connectorData) {
 
   const average = Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
   const thresholds = thresholdsFor(bucket.zone);
+  const subId = connectorData && connectorData.SubId;
+  let state = subId ? bucket.subStates[subId] : bucket.state;
   if (average >= Number(thresholds.High)) {
-    bucket.state = !runtime.voiceActivity ? 'Low' : 'High';
-  }
-  else if (average <= Number(thresholds.Low)) bucket.state = 'Low';
-
+    state = runtime.config.Settings.VoiceActivityDetection === 'Off' || runtime.voiceActivity ? 'High' : 'Low';
+  } else if (average <= Number(thresholds.Low)) state = 'Low';
+  if (subId) bucket.subStates[subId] = state;
+  bucket.state = subId ? ethernetState(bucket) : state;
   bucket.connector.state = bucket.state;
   const callback = runtime.callback;
+  const revision = bucket.zone.revision;
   if (!callback || bucket.generation != runtime.generation) return;
 
   const payload = {
@@ -202,9 +207,13 @@ function evaluateBucket(bucket, values, connectorData) {
     }
   };
 
+  // A consumer may await tracking before switching sources. The same revision
+  // must still own the observation when that asynchronous command finishes.
+  const current = () => bucket.generation === runtime.generation && runtime.monitoring &&
+    revision === bucket.zone.revision && zoneState(bucket.zone) === payload.Zone.State;
   Promise.resolve().then(() => {
-    if (bucket.generation == runtime.generation && runtime.config) callback(payload);
-  }).catch(() => {});
+    if (current()) return callback(payload, current);
+  }).catch(() => debugError('Zone callback failed'));
 }
 
 function runStandardBucket(bucket, event) {
@@ -234,37 +243,7 @@ function runEthernetBucket(bucket, event) {
     const values = collectSamples(bucket.samples.get(subId), item.VuMeter);
     if (!values) return;
 
-    const average = Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
-    const thresholds = thresholdsFor(bucket.zone);
-    if (average >= Number(thresholds.High)) {
-      bucket.subStates[subId] = !runtime.voiceActivity ? 'Low' : 'High';
-    }
-    else if (average <= Number(thresholds.Low)) bucket.subStates[subId] = 'Low';
-    bucket.state = ethernetState(bucket);
-    bucket.connector.state = bucket.state;
-
-    const callback = runtime.callback;
-    if (!callback || bucket.generation != runtime.generation) return;
-    const payload = {
-      Zone: { Label: bucket.zone.label, State: zoneState(bucket.zone), Id: bucket.zone.id },
-      Connector: {
-        Type: bucket.type,
-        State: bucket.state,
-        Id: bucket.connectorId,
-        SubId: subId
-      },
-      Assets: bucket.zone.assets,
-      DataSet: {
-        VuMeter: {
-          Average: average,
-          Peak: Math.max(...values),
-          Sample: values.slice()
-        }
-      }
-    };
-    Promise.resolve().then(() => {
-      if (bucket.generation == runtime.generation && runtime.config) callback(payload);
-    }).catch(() => {});
+    evaluateBucket(bucket, values, { SubId: subId });
   });
 }
 
@@ -287,96 +266,76 @@ function uniquePhysicalInputs(config) {
     const type = canonicalType(zone.MicrophoneAssignment.Type);
     zone.MicrophoneAssignment.Connectors.forEach(connector => {
       const key = inputKey(type, connector.Id);
-      inputs.set(key, { Id: connector.Id, Type: type });
+      const interval = Number(zone.Independent_Rate || config.Settings.Sample.Rate_In_Ms);
+      if (inputs.has(key) && inputs.get(key).interval !== interval) fail('Conflicting rates for a shared meter');
+      inputs.set(key, { Id: connector.Id, Type: type, interval });
     });
   });
   return [...inputs.values()];
 }
 
-async function stopMeters(config) {
-  if (!config) return;
-  const inputs = uniquePhysicalInputs(config);
-  for (const input of inputs) {
-    //debug('Stopping VU meter', input);
-    await xapi.Command.Audio.VuMeter.Stop({
-      ConnectorId: input.Id,
-      ConnectorType: xapiConnectorType(input.Type)
-    }).then(() => {
-      //debug('Stopped VU meter', input);
-    }).catch(error => {
-      debugError('Unable to stop VU meter', input, error);
-    });
-  }
-}
-
-async function startMeters(config) {
-  const inputs = uniquePhysicalInputs(config);
-  for (const input of inputs) {
-    //debug('Starting VU meter', input);
-    await xapi.Command.Audio.VuMeter.Start({
-      ConnectorId: input.Id,
-      ConnectorType: xapiConnectorType(input.Type),
-      IntervalMs: config.Settings.Sample.Rate_In_Ms,
-      Source: 'AfterAEC'
-    });
-    //debug('Started VU meter', input);
-  }
-}
-
-async function resolveEthernetIds(config) {
-  if (!config.Zones.some(zone => canonicalType(zone.MicrophoneAssignment.Type) == 'Ethernet')) return;
-
-  const available = await xapi.Status.Audio.Input.Connectors.Ethernet.get() || [];
-  const peripherals = await xapi.Status.Peripherals.ConnectedDevice.get().catch(() => []) || [];
-  //debug('Ethernet connectors reported by RoomOS', available);
-  //debug('Connected peripherals reported by RoomOS', peripherals);
-
-  for (const zone of config.Zones) {
-    if (canonicalType(zone.MicrophoneAssignment.Type) != 'Ethernet') continue;
-    for (const connector of zone.MicrophoneAssignment.Connectors) {
-      let match;
-      const serial = connector.Serial || connector.SerialNumber;
-      /*debug('Resolving Ethernet connector', {
-        Zone: zone.Label,
-        Serial: serial,
-        StreamName: connector.StreamName,
-        Id: connector.Id
-      });*/
-      if (serial) {
-        const peripheral = peripherals.find(item => sameValue(itemSerial(item), serial));
-        if (peripheral) {
-          const peripheralIdentifier = connectedDeviceIdentifier(peripheral);
-          /*debug('Matched Ethernet serial to connected peripheral', {
-            Serial: serial,
-            Peripheral: peripheral,
-            StreamName: peripheralIdentifier
-          });*/
-          match = available.find(item => sameValue(itemStreamName(item), peripheralIdentifier));
-          if (!match) {
-            match = available.find(item => sameValue(itemId(item), peripheralIdentifier));
-          }
-        }
-        if (!match) {
-          match = available.find(item => sameValue(itemStreamName(item), serial));
-        }
-      }
-      if (!match && connector.StreamName) {
-        match = available.find(item => sameValue(itemStreamName(item), connector.StreamName));
-      }
-      if (!match && connector.Id !== undefined) {
-        match = available.find(item => sameValue(itemId(item), connector.Id)) || { id: connector.Id };
-      }
-      const id = itemId(match);
-      if (id === undefined) fail(`Unable to resolve Ethernet connector [${serial || connector.StreamName || connector.Id}]`);
-      connector.Id = Number(id);
-      /*debug('Resolved Ethernet connector', {
-        Zone: zone.Label,
-        Serial: serial,
-        StreamName: itemStreamName(match),
-        Id: connector.Id
-      });*/
+async function stopMeters(only) {
+  for (const [key, params] of runtime.meters) {
+    if (only && only !== key) continue;
+    try {
+      const result = await xapi.Command.Audio.VuMeter.Stop(params);
+      if (!result || !result.status || result.status === 'OK') runtime.meters.delete(key);
+    } catch (error) {
+      debugError('Could not stop meter', key);
     }
   }
+  if (only ? runtime.meters.has(only) : runtime.meters.size) fail('Some meters could not be stopped');
+}
+
+async function startMeters(config, only) {
+  for (const input of uniquePhysicalInputs(config)) {
+    const key = inputKey(input.Type, input.Id);
+    if (only && only !== key) continue;
+    const params = { ConnectorId: input.Id, ConnectorType: xapiConnectorType(input.Type) };
+    // A lost response may still leave a running meter. Include the attempted
+    // start in rollback until Stop has confirmed cleanup.
+    runtime.meters.set(key, params);
+    const result = await xapi.Command.Audio.VuMeter.Start({ ...params, IntervalMs: input.interval, Source: 'AfterAEC' });
+    if (result && result.status && result.status !== 'OK') fail('Meter start rejected');
+  }
+}
+
+// Resolve the installed assignments once per profile, after any workspace migration.
+async function resolveEthernetIds(config) {
+  const ethernet = config.Zones.filter(zone => zone.MicrophoneAssignment.Type === 'Ethernet');
+  if (!ethernet.length) return;
+  const [available, peripherals] = await Promise.all([
+    xapi.Status.Audio.Input.Connectors.Ethernet.get(),
+    xapi.Status.Peripherals.ConnectedDevice.get()
+  ]);
+  if (!Array.isArray(available) || !Array.isArray(peripherals)) fail('Invalid Ethernet inventory');
+  for (const zone of ethernet) {
+    for (const connector of zone.MicrophoneAssignment.Connectors) {
+      const serial = connector.Serial || connector.SerialNumber;
+      let matches;
+      if (serial) {
+        const devices = peripherals.filter(item => item.Type === 'AudioMicrophone' &&
+          item.Status === 'Connected' && sameValue(itemSerial(item), serial));
+        const stream = devices.length === 1 && connectedDeviceIdentifier(devices[0]);
+        matches = devices.length === 1 ? available.filter(item =>
+          sameValue(itemStreamName(item), stream) || sameValue(itemStreamName(item), serial)) : [];
+      } else if (connector.StreamName) {
+        matches = available.filter(item => sameValue(itemStreamName(item), connector.StreamName));
+      } else {
+        matches = available.filter(item => sameValue(itemId(item), connector.Id));
+      }
+      const id = matches.length === 1 ? Number(itemId(matches[0])) : undefined;
+      if (!Number.isInteger(id) || id < 1) {
+        fail('Unable to resolve Ethernet microphone');
+      }
+      connector.Id = id;
+    }
+  }
+}
+
+function validRate(value) {
+  const rate = Number(value);
+  return Number.isInteger(rate) && rate >= 10 && rate <= 1000 && rate % 10 === 0;
 }
 
 function prepareConfiguration(input) {
@@ -387,16 +346,22 @@ function prepareConfiguration(input) {
   const config = clone(input);
   const settings = config.Settings;
   settings.Sample = settings.Sample || {};
-  settings.Sample.Size = Number(settings.Sample.Size || 4);
-  settings.Sample.Rate_In_Ms = Number(settings.Sample.Rate_In_Ms || 500);
+  settings.Sample.Size = Number(settings.Sample.Size === undefined ? 4 : settings.Sample.Size);
+  settings.Sample.Rate_In_Ms = Number(settings.Sample.Rate_In_Ms === undefined ? 500 : settings.Sample.Rate_In_Ms);
   settings.GlobalThreshold = settings.GlobalThreshold || {};
-  settings.GlobalThreshold.High = Number(settings.GlobalThreshold.High || 35);
-  settings.GlobalThreshold.Low = Number(settings.GlobalThreshold.Low || 20);
+  settings.GlobalThreshold.High = Number(settings.GlobalThreshold.High === undefined ? 35 : settings.GlobalThreshold.High);
+  settings.GlobalThreshold.Low = Number(settings.GlobalThreshold.Low === undefined ? 20 : settings.GlobalThreshold.Low);
 
   if (!Number.isInteger(settings.Sample.Size) || settings.Sample.Size < 1) fail('Sample.Size must be a positive integer');
-  if (settings.Sample.Rate_In_Ms < 10 || settings.Sample.Rate_In_Ms > 1000) fail('Sample.Rate_In_Ms must be between 10 and 1000');
+  if (!validRate(settings.Sample.Rate_In_Ms)) fail('Invalid meter interval');
+  if (settings.Sample.Mode && settings.Sample.Mode !== 'Snapshot') fail('Unsupported sample mode');
+  if (settings.VoiceActivityDetection && !['On', 'Off'].includes(settings.VoiceActivityDetection)) fail('Invalid voice activity setting');
+  if (!(settings.GlobalThreshold.High > settings.GlobalThreshold.Low)) fail('Invalid global thresholds');
 
   config.Zones.forEach((zone, index) => {
+    const threshold = { ...settings.GlobalThreshold, ...zone.Independent_Threshold };
+    if (!(Number(threshold.High) > Number(threshold.Low))) fail('High threshold must exceed Low');
+    if (zone.Independent_Rate !== undefined && !validRate(zone.Independent_Rate)) fail('Invalid zone interval');
     zone.id = index + 1;
     zone.Label = zone.Label || `Zone_${zone.id}`;
     zone.Assets = zone.Assets || {};
@@ -417,16 +382,21 @@ function prepareConfiguration(input) {
   return config;
 }
 
-function buildRuntime(config) {
-  runtime.config = config;
+function clearProfile() {
+  runtime.config = undefined;
   runtime.zones.clear();
   runtime.buckets.clear();
   SAM.Status.Audio.Zone = {};
+}
 
+function buildRuntime(config) {
+  clearProfile();
+  runtime.config = config;
   config.Zones.forEach(zoneConfig => {
     const zone = {
       id: zoneConfig.id,
       label: zoneConfig.Label,
+      revision: 0,
       type: zoneConfig.MicrophoneAssignment.Type,
       assets: zoneConfig.Assets,
       config: zoneConfig,
@@ -455,19 +425,80 @@ function buildRuntime(config) {
   });
 }
 
-function subscribeInputs() {
+function resetEthernetInput(id) {
+  for (const bucket of runtime.buckets.get(inputKey('Ethernet', id)) || []) {
+    // Drop queued zone callbacks and partial sample windows from before the loss.
+    bucket.zone.revision++;
+    bucket.samples.clear();
+    for (const subId of bucket.subIds) bucket.subStates[subId] = 'Unset';
+    bucket.state = 'Unset';
+    bucket.connector.state = 'Unset';
+  }
+}
+
+async function subscribeInputs() {
   if (!runtime.callback || !runtime.config) return;
   const generation = runtime.generation;
   const active = () => generation == runtime.generation && !!runtime.config;
   const types = new Set(runtime.config.Zones.map(zone => zone.MicrophoneAssignment.Type));
 
   if (types.has('Ethernet')) {
+    // A disconnected input stays muted to SAM until Start succeeds. The meter
+    // map also tracks uncertain starts for cleanup, so it cannot prove readiness.
+    const disconnected = new Map();
+    runtime.subscriptions.add(() => {
+      for (const loss of disconnected.values()) clearTimeout(loss.timer);
+      disconnected.clear();
+    });
+    function restartMeter(id, loss, attempt) {
+      const current = () => active() && disconnected.get(id) === loss;
+      if (!current() || loss.running) return;
+      loss.running = true;
+      const key = inputKey('Ethernet', id);
+      return enqueue(async () => {
+        if (!current()) return;
+        try {
+          await stopMeters(key);
+          if (!current()) return;
+          await startMeters(runtime.config, key);
+          if (current()) disconnected.delete(id);
+        } catch (error) {
+          if (!current()) return;
+          if (attempt < 3) {
+            loss.timer = setTimeout(() => {
+              loss.running = false;
+              return restartMeter(id, loss, attempt + 1);
+            }, 3000);
+          } else {
+            loss.running = false;
+            debugError('Could not restart microphone monitoring', key);
+          }
+        }
+      });
+    }
     subscribe(xapi.Event.Audio.Input.Connectors.Ethernet, event => {
-      if (!active()) return;
+      if (!active() || disconnected.has(Number(event.id))) return;
       (runtime.buckets.get(inputKey('Ethernet', event.id)) || []).forEach(bucket => runEthernetBucket(bucket, event));
     });
-    subscribe(xapi.Status.Audio.Input.Connectors.Ethernet['*'].StreamName, () => {
-      if (active()) SAM.Setup(runtime.config);
+    // Only a monitored microphone returning to its fixed connector needs a restart.
+    subscribe(xapi.Status.Peripherals.ConnectedDevice, device => {
+      if (!active() || !device || device.Type !== 'AudioMicrophone') return;
+      const serial = itemSerial(device);
+      for (const zone of runtime.config.Zones) {
+        if (zone.MicrophoneAssignment.Type !== 'Ethernet') continue;
+        const mic = zone.MicrophoneAssignment.Connectors.find(item => sameValue(item.Serial || item.SerialNumber, serial));
+        if (!mic) continue;
+        if (device.Status === 'LostConnection' || device.Status === 'Disconnected') {
+          const previous = disconnected.get(mic.Id);
+          if (previous) clearTimeout(previous.timer);
+          disconnected.set(mic.Id, {});
+          resetEthernetInput(mic.Id);
+        }
+        if (device.Status === 'Connected' && disconnected.has(mic.Id)) {
+          return restartMeter(mic.Id, disconnected.get(mic.Id), 0);
+        }
+        return;
+      }
     });
   }
   if (types.has('Microphone')) {
@@ -482,54 +513,44 @@ function subscribeInputs() {
       (runtime.buckets.get(inputKey('USBInterface', event.id)) || []).forEach(bucket => runStandardBucket(bucket, event));
     });
   }
-  subscribe(xapi.Status.Audio.Microphones.VoiceActivityDetector.Activity, event => {
+  if (runtime.config.Settings.VoiceActivityDetection === 'Off') return;
+  const activity = xapi.Status.Audio.Microphones.VoiceActivityDetector.Activity;
+  let notified = false;
+  function update(value) {
     if (!active()) return;
-    runtime.voiceActivity = String(event).toLowerCase() == 'true';
+    notified = true;
+    runtime.voiceActivity = String(value).toLowerCase() === 'true';
     SAM.Status.VoiceActivity = runtime.voiceActivity;
-  });
+  }
+  subscribe(activity, update);
+  try {
+    const initial = await activity.get();
+    if (!notified) update(initial);
+  } catch (error) {
+    debugError('Waiting for voice activity status');
+  }
 }
 
-async function purgeRuntime(preserveCallback) {
-  const oldConfig = runtime.config;
-  const wasMonitoring = runtime.monitoring;
-  //debug('Purge started', { PreserveCallback: preserveCallback, WasMonitoring: wasMonitoring });
+async function stopMonitoring() {
   runtime.generation++;
   runtime.monitoring = false;
+  runtime.callback = undefined;
   unsubscribeAll();
-  if (wasMonitoring) await stopMeters(oldConfig);
-  runtime.config = undefined;
-  runtime.zones.clear();
-  runtime.buckets.clear();
   runtime.voiceActivity = false;
-  SAM.Status.Audio.Zone = {};
   SAM.Status.VoiceActivity = false;
-  if (!preserveCallback) runtime.callback = undefined;
-  //debug('Purge complete');
-  return wasMonitoring;
+  await stopMeters();
 }
 
-async function setupConfiguration(input) {
-  //debug('Setup started');
+async function startConfiguration(config, callback) {
+  buildRuntime(config);
+  if (!callback) return;
+  runtime.callback = callback;
   try {
-    const config = prepareConfiguration(input);
-    /*debug('Configuration prepared', {
-      Zones: config.Zones.length,
-      Inputs: uniquePhysicalInputs(config)
-    });*/
-    await resolveEthernetIds(config);
-    const wasMonitoring = await purgeRuntime(true);
-    buildRuntime(config);
-    subscribeInputs();
-    if (wasMonitoring) {
-      await startMeters(runtime.config);
-      runtime.monitoring = true;
-    }
-    debug('Setup complete', {
-      Zones: config.Zones.length,
-      Monitoring: runtime.monitoring
-    });
+    await subscribeInputs();
+    await startMeters(config);
+    runtime.monitoring = true;
   } catch (error) {
-    debugError('Setup failed', error);
+    await stopMonitoring();
     throw error;
   }
 }
@@ -539,51 +560,30 @@ function enqueue(operation) {
   return runtime.operation;
 }
 
-SAM.Setup = configuration => {
-  //debug('Setup requested');
-  return enqueue(() => setupConfiguration(configuration));
-};
+SAM.Setup = configuration => enqueue(async () => {
+  // Invalidate the previous profile even if the new inventory cannot be resolved.
+  // Keep the requested callback so a valid Setup can resume the same call.
+  clearProfile();
+  await stopMonitoring();
+  const config = prepareConfiguration(configuration);
+  await resolveEthernetIds(config);
+  await startConfiguration(config, runtime.requestedCallback);
+});
 
-SAM.Start = async function (callback) {
-  //debug('Start requested');
-  try {
-    checkSetup('Unable to start Zone Monitor before Setup()');
-    if (callback !== undefined) {
-      if (typeof callback != 'function') fail('Start requires a callback function');
-      unsubscribeAll();
-      runtime.callback = callback;
-      subscribeInputs();
-      debug('Zone tracking subscribed');
-    }
-    if (typeof runtime.callback != 'function') fail('Start requires a callback function');
-    if (!runtime.monitoring) {
-      await startMeters(runtime.config);
-      runtime.monitoring = true;
-    }
-    debug('Start complete', { Monitoring: runtime.monitoring });
-  } catch (error) {
-    debugError('Start failed', error);
-    throw error;
-  }
-};
+SAM.Start = callback => enqueue(async () => {
+  checkSetup('Unable to start Zone Monitor before Setup()');
+  const handler = callback === undefined ? runtime.requestedCallback : callback;
+  if (typeof handler !== 'function') fail('Start requires a callback function');
+  runtime.requestedCallback = handler;
+  if (runtime.monitoring && handler === runtime.callback) return;
+  await stopMonitoring();
+  await startConfiguration(runtime.config, handler);
+});
 
-SAM.Stop = async function () {
-  //debug('Stop requested');
-  try {
-    checkSetup('Unable to stop Zone Monitor before Setup()');
-    if (runtime.monitoring) {
-      await stopMeters(runtime.config);
-      runtime.monitoring = false;
-    }
-    unsubscribeAll();
-    runtime.callback = undefined;
-    //debug('Zone tracking unsubscribed');
-    debug('Stop complete', { Monitoring: runtime.monitoring });
-  } catch (error) {
-    debugError('Stop failed', error);
-    throw error;
-  }
-};
+SAM.Stop = () => enqueue(async () => {
+  runtime.requestedCallback = undefined;
+  await stopMonitoring();
+});
 
 SAM.List = function () {
   checkSetup('Unable to list Zones before Setup()');
