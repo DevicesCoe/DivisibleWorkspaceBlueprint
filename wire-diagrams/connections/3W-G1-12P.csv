@@ -1,0 +1,44 @@
+cable_id,signal,from_device,from_port,to_device,to_port
+E001,Ethernet,Primary Quad Camera,Gigabit 1,Primary Codec Pro G1,Link Local 3
+E002,Ethernet,Primary Codec Pro G1,PoE 4,Link-Local Switch,Gigabit 4
+E003,Ethernet,Link-Local Switch,Gigabit 1,Primary Room Navigator,Gigabit 1
+E004,Ethernet,Link-Local Switch,Gigabit 2,Primary Mic 1,Gigabit 1
+E005,Ethernet,Link-Local Switch,Gigabit 3,Primary Mic 2,Gigabit 1
+E006,Ethernet,Node 1 Quad Camera,Gigabit 1,Node 1 Codec Pro G1,Link Local 3
+E007,Ethernet,Node 1 Codec Pro G1,PoE 4,Link-Local Switch,Gigabit 8
+E008,Ethernet,Link-Local Switch,Gigabit 5,Node 1 Room Navigator,Gigabit 1
+E009,Ethernet,Link-Local Switch,Gigabit 6,Node 1 Mic 1,Gigabit 1
+E010,Ethernet,Link-Local Switch,Gigabit 7,Node 1 Mic 2,Gigabit 1
+E011,Ethernet,Node 2 Quad Camera,Gigabit 1,Node 2 Codec Pro G1,Link Local 3
+E012,Ethernet,Node 2 Codec Pro G1,PoE 4,Link-Local Switch,Gigabit 12
+E013,Ethernet,Link-Local Switch,Gigabit 9,Node 2 Room Navigator,Gigabit 1
+E014,Ethernet,Link-Local Switch,Gigabit 10,Node 2 Mic 1,Gigabit 1
+E015,Ethernet,Link-Local Switch,Gigabit 11,Node 2 Mic 2,Gigabit 1
+E016,Ethernet,Primary Room Vision PTZ PoE+ Injector,PoE Out,Primary Room Vision PTZ,Gigabit 1
+E017,Ethernet,Node 1 Room Vision PTZ PoE+ Injector,PoE Out,Node 1 Room Vision PTZ,Gigabit 1
+E018,Ethernet,Node 2 Room Vision PTZ PoE+ Injector,PoE Out,Node 2 Room Vision PTZ,Gigabit 1
+E019,Ethernet,Primary Codec Pro G1,Link Local 2,Primary Room Vision PTZ PoE+ Injector,Data In
+E020,Ethernet,Node 1 Codec Pro G1,Link Local 2,Node 1 Room Vision PTZ PoE+ Injector,Data In
+E021,Ethernet,Node 2 Codec Pro G1,Link Local 2,Node 2 Room Vision PTZ PoE+ Injector,Data In
+H001,HDMI,Primary Quad Camera,HDMI Out 1,Primary Codec Pro G1,HDMI In 1
+H002,HDMI,Primary Codec Pro G1,HDMI Out 1,Primary Display 1 HDMI DA,Input 1
+H003,HDMI,Primary Codec Pro G1,HDMI Out 2,Primary Display 2 HDMI DA,Input 1
+H004,HDMI,Primary Display 1 HDMI DA,Output 1,Primary Display 1,HDMI In
+H005,HDMI,Primary Display 2 HDMI DA,Output 1,Primary Display 2,HDMI In
+H006,HDMI,Primary Display 1 HDMI DA,Output 2,Node 1 Codec Pro G1,HDMI In 2
+H007,HDMI,Primary Display 1 HDMI DA,Output 3,Node 2 Codec Pro G1,HDMI In 2
+H008,HDMI,Primary Display 2 HDMI DA,Output 2,Node 1 Codec Pro G1,HDMI In 3
+H009,HDMI,Primary Display 2 HDMI DA,Output 3,Node 2 Codec Pro G1,HDMI In 3
+H010,HDMI,Node 1 Quad Camera,HDMI Out 1,Node 1 Quad Camera HDMI DA,Input 1
+H011,HDMI,Node 1 Quad Camera HDMI DA,Output 1,Node 1 Codec Pro G1,HDMI In 1
+H012,HDMI,Node 1 Quad Camera HDMI DA,Output 2,Primary Codec Pro G1,HDMI In 2
+H013,HDMI,Node 1 Codec Pro G1,HDMI Out 1,Node 1 Display 1,HDMI In
+H014,HDMI,Node 1 Codec Pro G1,HDMI Out 2,Node 1 Display 2,HDMI In
+H015,HDMI,Node 2 Quad Camera,HDMI Out 1,Node 2 Quad Camera HDMI DA,Input 1
+H016,HDMI,Node 2 Quad Camera HDMI DA,Output 1,Node 2 Codec Pro G1,HDMI In 1
+H017,HDMI,Node 2 Quad Camera HDMI DA,Output 2,Primary Codec Pro G1,HDMI In 3
+H018,HDMI,Node 2 Codec Pro G1,HDMI Out 1,Node 2 Display 1,HDMI In
+H019,HDMI,Node 2 Codec Pro G1,HDMI Out 2,Node 2 Display 2,HDMI In
+H020,HDMI,Primary Room Vision PTZ,HDMI Out 1,Primary Codec Pro G1,HDMI In 5
+H021,HDMI,Node 1 Room Vision PTZ,HDMI Out 1,Node 1 Codec Pro G1,HDMI In 5
+H022,HDMI,Node 2 Room Vision PTZ,HDMI Out 1,Node 2 Codec Pro G1,HDMI In 5

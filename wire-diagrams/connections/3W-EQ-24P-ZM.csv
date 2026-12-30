@@ -1,0 +1,38 @@
+cable_id,signal,from_device,from_port,to_device,to_port
+E001,Ethernet,Primary Quad Camera,Gigabit 1,Primary Codec EQ,Link Local 1
+E002,Ethernet,Primary Codec EQ,Link Local 4,Link-Local Switch,Gigabit 8
+E003,Ethernet,Primary Room Navigator,Gigabit 1,Primary Codec EQ,Link Local 3
+E004,Ethernet,Link-Local Switch,Gigabit 2,Primary Mic 1,Gigabit 1
+E005,Ethernet,Link-Local Switch,Gigabit 3,Primary Mic 2,Gigabit 1
+E006,Ethernet,Node 1 Quad Camera,Gigabit 1,Node 1 Codec EQ,Link Local 1
+E007,Ethernet,Node 1 Codec EQ,Link Local 4,Link-Local Switch,Gigabit 16
+E008,Ethernet,Node 1 Room Navigator,Gigabit 1,Node 1 Codec EQ,Link Local 3
+E009,Ethernet,Link-Local Switch,Gigabit 10,Node 1 Mic 1,Gigabit 1
+E010,Ethernet,Link-Local Switch,Gigabit 11,Node 1 Mic 2,Gigabit 1
+E011,Ethernet,Node 2 Quad Camera,Gigabit 1,Node 2 Codec EQ,Link Local 1
+E012,Ethernet,Node 2 Codec EQ,Link Local 4,Link-Local Switch,Gigabit 24
+E013,Ethernet,Node 2 Room Navigator,Gigabit 1,Node 2 Codec EQ,Link Local 3
+E014,Ethernet,Link-Local Switch,Gigabit 18,Node 2 Mic 1,Gigabit 1
+E015,Ethernet,Link-Local Switch,Gigabit 19,Node 2 Mic 2,Gigabit 1
+E016,Ethernet,Primary Room Vision PTZ,Gigabit 1,Primary Codec EQ,Link Local 2
+E017,Ethernet,Node 1 Room Vision PTZ,Gigabit 1,Node 1 Codec EQ,Link Local 2
+E018,Ethernet,Node 2 Room Vision PTZ,Gigabit 1,Node 2 Codec EQ,Link Local 2
+H001,HDMI,Primary Quad Camera,HDMI Out 1,Primary Codec EQ,HDMI In 1
+H002,HDMI,Primary Codec EQ,HDMI Out 1,Primary Display 1 HDMI DA,Input 1
+H003,HDMI,Primary Codec EQ,HDMI Out 2,Primary Display 2 HDMI DA,Input 1
+H004,HDMI,Primary Display 1 HDMI DA,Output 1,Primary Display 1,HDMI In
+H005,HDMI,Primary Display 2 HDMI DA,Output 1,Primary Display 2,HDMI In
+H006,HDMI,Primary Display 1 HDMI DA,Output 2,Node 1 Codec EQ,HDMI In 2
+H007,HDMI,Primary Display 1 HDMI DA,Output 3,Node 2 Codec EQ,HDMI In 2
+H008,HDMI,Primary Display 2 HDMI DA,Output 2,Node 1 Codec EQ,HDMI In 3
+H009,HDMI,Primary Display 2 HDMI DA,Output 3,Node 2 Codec EQ,HDMI In 3
+H010,HDMI,Node 1 Quad Camera,HDMI Out 1,Node 1 Quad Camera HDMI DA,Input 1
+H011,HDMI,Node 1 Quad Camera HDMI DA,Output 1,Node 1 Codec EQ,HDMI In 1
+H012,HDMI,Node 1 Quad Camera HDMI DA,Output 2,Primary Codec EQ,HDMI In 2
+H013,HDMI,Node 1 Codec EQ,HDMI Out 1,Node 1 Display 1,HDMI In
+H014,HDMI,Node 1 Codec EQ,HDMI Out 3,Node 1 Display 2,HDMI In
+H015,HDMI,Node 2 Quad Camera,HDMI Out 1,Node 2 Quad Camera HDMI DA,Input 1
+H016,HDMI,Node 2 Quad Camera HDMI DA,Output 1,Node 2 Codec EQ,HDMI In 1
+H017,HDMI,Node 2 Quad Camera HDMI DA,Output 2,Primary Codec EQ,HDMI In 3
+H018,HDMI,Node 2 Codec EQ,HDMI Out 1,Node 2 Display 1,HDMI In
+H019,HDMI,Node 2 Codec EQ,HDMI Out 2,Node 2 Display 2,HDMI In

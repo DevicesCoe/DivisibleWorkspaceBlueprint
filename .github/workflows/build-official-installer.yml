@@ -1,0 +1,38 @@
+name: Build official installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'DevicesCoe/DivisibleWorkspaceBlueprint' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: installer-site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: installer-site/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run check:release
+      - name: Build official installer
+        run: npm run build:official
+        env:
+          VITE_WEBEX_CLIENT_ID: ${{ secrets.WEBEX_CLIENT_ID }}
+          VITE_APTABASE_APP_KEY: ${{ secrets.APTABASE_EU }}
+          VITE_INSTALLER_URL: ${{ vars.INSTALLER_URL }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-official
+          path: installer-site/dist/
+          include-hidden-files: true
+          if-no-files-found: error

@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "installer": 1,
+  "protocol": "DWS4",
+  "switchTypes": ["8 Port", "12 Port", "24 Port", "48 Port"],
+  "screens": "named",
+  "experiences": ["cisco", "mtr"],
+  "generated": {
+    "primary": ["DWS_Config", "DWS_State"],
+    "node": ["DWS_State"]
+  },
+  "files": [
+    {
+      "name": "DWS_Core", "file": "DWS_Core.js", "role": "primary", "entry": true,
+      "imports": ["xapi", "./DWS_Communication", "./DWS_Switch", "./DWS_Storage", "./DWS_Peripherals", "./DWS_UI", "./DWS_AudioRouting", "./DWS_Camera", "./DWS_Workspace", "./DWS_Navigator", "./DWS_Config", "./DWS_State"]
+    },
+    {
+      "name": "DWS_Communication", "file": "DWS_Communication.js", "role": "primary", "entry": false,
+      "imports": []
+    },
+    {
+      "name": "DWS_Switch", "file": "DWS_Switch.js", "role": "primary", "entry": false,
+      "imports": []
+    },
+    {
+      "name": "DWS_Storage", "file": "DWS_Storage.js", "role": "primary", "entry": false,
+      "imports": []
+    },
+    {
+      "name": "DWS_Peripherals", "file": "DWS_Peripherals.js", "role": "primary", "entry": false,
+      "imports": ["./DWS_Communication"]
+    },
+    {
+      "name": "DWS_UI", "file": "DWS_UI.js", "role": "primary", "entry": false,
+      "imports": ["./DWS_Images"]
+    },
+    {
+      "name": "DWS_AudioRouting", "file": "DWS_AudioRouting.js", "role": "primary", "entry": false,
+      "imports": ["./DWS_Audio", "./DWS_Peripherals"]
+    },
+    {
+      "name": "DWS_Camera", "file": "DWS_Camera.js", "role": "primary", "entry": false,
+      "imports": []
+    },
+    {
+      "name": "DWS_Workspace", "file": "DWS_Workspace.js", "role": "primary", "entry": false,
+      "imports": []
+    },
+    {
+      "name": "DWS_Audio", "file": "DWS_Audio.js", "role": "primary", "entry": false,
+      "imports": ["xapi"]
+    },
+    {
+      "name": "DWS_Images", "file": "DWS_Images.js", "role": "primary", "entry": false,
+      "imports": []
+    },
+    {
+      "name": "DWS_Navigator", "file": "DWS_Navigator.js", "role": "shared", "entry": false,
+      "imports": []
+    },
+    {
+      "name": "DWS_Node", "file": "DWS_Node.js", "role": "node", "entry": true,
+      "imports": ["xapi", "./DWS_Navigator", "./DWS_State"]
+    }
+  ]
+}
