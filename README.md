@@ -93,7 +93,7 @@ The blueprint supports the Cisco Ceiling Speaker Pro:
 
 ## Permission Scopes
 
-The Divisible Workspace Blueprint installer requests six Webex OAuth scopes for Cloud Workflow.
+The Divisible Workspace Blueprint installer requests six Webex OAuth scopes for Cloud Workflow. You will require a user with the **Full Admin** role to authorize the installer integration. 
 
 | Scope | What the installer uses it for |
 |--- | --- |
